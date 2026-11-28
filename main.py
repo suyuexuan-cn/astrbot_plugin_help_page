@@ -53,8 +53,11 @@ CACHE_KEEP = 20
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
 
-BUTTON_PAGE_SIZE = 20
-"""按钮模式每页展示的指令数（QQ 键盘上限 5 行 × 5 键，留一行翻页）。"""
+BUTTON_PAGE_SIZE = 12
+"""按钮模式每个分组页展示的指令数（3 列 × 4 行，另留一行放导航）。"""
+
+BUTTON_PER_ROW = 3
+"""按钮模式每行放几个按钮；3 列比 5 列更不容易挤掉标签。"""
 
 
 def _button_handler(func):
@@ -334,27 +337,26 @@ class HelpPagePlugin(Star):
         if not action_id.startswith("help_page:"):
             return
         data = interaction.data if isinstance(interaction.data, dict) else {}
-        if action_id == "help_page:page":
-            try:
-                page = int(data.get("page") or 0)
-            except (TypeError, ValueError):
-                page = 0
-            entries = self._button_entries(
-                await self._collect_entries(self.store.state, "", event)
-            )
-            chain = self._build_button_chain(
-                entries, build_subtitle("", len(entries)), page
-            )
-            if chain is not None:
-                yield event.chain_result(chain)
-            return
         command = str(data.get("command") or "").strip()
-        if not command:
+        if command:
+            if not await self._dispatch_button_command(
+                event, str(data.get("key") or ""), command
+            ):
+                yield event.plain_result("这条指令已经不存在了，请重新发送「帮助」。")
             return
-        if not await self._dispatch_button_command(
-            event, str(data.get("key") or ""), command
-        ):
-            yield event.plain_result("这条指令已经不存在了，请重新发送「帮助」。")
+
+        try:
+            page = int(data.get("p") or 0)
+        except (TypeError, ValueError):
+            page = 0
+        entries = self._button_entries(
+            await self._collect_entries(self.store.state, "", event)
+        )
+        chain = self._build_button_chain(
+            entries, build_subtitle("", len(entries)), page, str(data.get("g") or "")
+        )
+        if chain is not None:
+            yield event.chain_result(chain)
 
     # ------------------------------------------------------------------ 插件页 API
 
@@ -670,31 +672,130 @@ class HelpPagePlugin(Star):
                     return str(filter_ref.command_name or "")
         return ""
 
+    @staticmethod
+    def _button_label(entry: dict[str, Any]) -> str:
+        """QQ 键盘标签最长 10 个字符，主指令太长时退而用更短的别名。"""
+        command = str(entry.get("command") or "").strip()
+        if len(command) <= 10:
+            return command
+        for alias in entry.get("aliases") or []:
+            text = str(alias).strip()
+            if 0 < len(text) <= 10:
+                return text
+        return command
+
+    @staticmethod
+    def _button_groups(entries: list[dict[str, Any]]) -> list[str]:
+        """按条目顺序收集分组名。"""
+        names: list[str] = []
+        for entry in entries:
+            name = str(entry.get("group") or "其他")
+            if name not in names:
+                names.append(name)
+        return names
+
+    def _build_group_chain(
+        self,
+        names: list[str],
+        subtitle: str,
+        page: int,
+    ) -> list[Any] | None:
+        """分组索引页：每个分组一个按钮，点进去看该组指令。"""
+        if not _BUTTONS_SUPPORTED or not names:
+            return None
+        pages = max(1, (len(names) + BUTTON_PAGE_SIZE - 1) // BUTTON_PAGE_SIZE)
+        page = max(0, min(page, pages - 1))
+        start = page * BUTTON_PAGE_SIZE
+        chunk = names[start : start + BUTTON_PAGE_SIZE]
+
+        rows: list[Any] = []
+        for offset in range(0, len(chunk), BUTTON_PER_ROW):
+            buttons = [
+                Button(
+                    id=f"help_page:group:{start + offset + i}",
+                    label=name,
+                    action=Button.CallbackAction(data={"g": name}),
+                )
+                for i, name in enumerate(chunk[offset : offset + BUTTON_PER_ROW])
+            ]
+            if buttons:
+                rows.append(
+                    ActionRow(
+                        buttons=buttons,
+                        fallback_text="当前平台不支持按钮，请发送「帮助 文本」查看可复制的指令列表",
+                    )
+                )
+        if not rows:
+            return None
+
+        nav = []
+        if page > 0:
+            nav.append(
+                Button(
+                    id=f"help_page:nav:{page - 1}",
+                    label="上一页",
+                    action=Button.CallbackAction(data={"g": "", "p": page - 1}),
+                    style=Button.Style.PRIMARY,
+                )
+            )
+        if page < pages - 1:
+            nav.append(
+                Button(
+                    id=f"help_page:nav:{page + 1}",
+                    label="下一页",
+                    action=Button.CallbackAction(data={"g": "", "p": page + 1}),
+                    style=Button.Style.PRIMARY,
+                )
+            )
+        if nav:
+            rows.append(ActionRow(buttons=nav))
+
+        header = str(subtitle or "").strip()
+        if pages > 1:
+            header = f"{header} · 选择分组（第 {page + 1}/{pages} 页）"
+        else:
+            header = f"{header} · 选择分组"
+        return [Plain(header), *rows]
+
     def _build_button_chain(
         self,
         entries: list[dict[str, Any]],
         subtitle: str,
-        page: int,
+        page: int = 0,
+        group: str = "",
     ) -> list[Any] | None:
-        """把一页指令排成 ActionRow 键盘；没有可点条目时返回 None。"""
+        """把一页指令排成 ActionRow 键盘；只有一个分组时直接进指令页。"""
         if not _BUTTONS_SUPPORTED or not entries:
             return None
-        pages = max(1, (len(entries) + BUTTON_PAGE_SIZE - 1) // BUTTON_PAGE_SIZE)
+        names = self._button_groups(entries)
+        if not group:
+            if len(names) > 1:
+                return self._build_group_chain(names, subtitle, page)
+            group = names[0]
+
+        group_entries = [
+            entry for entry in entries if str(entry.get("group") or "其他") == group
+        ]
+        pages = max(
+            1, (len(group_entries) + BUTTON_PAGE_SIZE - 1) // BUTTON_PAGE_SIZE
+        )
         page = max(0, min(page, pages - 1))
         start = page * BUTTON_PAGE_SIZE
-        chunk = entries[start : start + BUTTON_PAGE_SIZE]
+        chunk = group_entries[start : start + BUTTON_PAGE_SIZE]
 
         rows: list[Any] = []
-        for offset in range(0, len(chunk), 5):
+        for offset in range(0, len(chunk), BUTTON_PER_ROW):
             buttons = []
-            for index, entry in enumerate(chunk[offset : offset + 5], start + offset):
+            for index, entry in enumerate(
+                chunk[offset : offset + BUTTON_PER_ROW], start + offset
+            ):
                 command = str(entry.get("command") or "").strip()
                 if not command:
                     continue
                 buttons.append(
                     Button(
                         id=f"help_page:run:{index}",
-                        label=command,
+                        label=self._button_label(entry),
                         action=Button.CallbackAction(
                             data={
                                 "key": str(entry.get("key") or ""),
@@ -714,21 +815,29 @@ class HelpPagePlugin(Star):
             return None
 
         nav = []
+        if len(names) > 1:
+            nav.append(
+                Button(
+                    id="help_page:nav:back",
+                    label="返回分组",
+                    action=Button.CallbackAction(data={"g": ""}),
+                )
+            )
         if page > 0:
             nav.append(
                 Button(
-                    id=f"help_page:page:{page - 1}",
+                    id=f"help_page:nav:{page - 1}",
                     label="上一页",
-                    action=Button.CallbackAction(data={"page": page - 1}),
+                    action=Button.CallbackAction(data={"g": group, "p": page - 1}),
                     style=Button.Style.PRIMARY,
                 )
             )
         if page < pages - 1:
             nav.append(
                 Button(
-                    id=f"help_page:page:{page + 1}",
+                    id=f"help_page:nav:{page + 1}",
                     label="下一页",
-                    action=Button.CallbackAction(data={"page": page + 1}),
+                    action=Button.CallbackAction(data={"g": group, "p": page + 1}),
                     style=Button.Style.PRIMARY,
                 )
             )
@@ -737,8 +846,9 @@ class HelpPagePlugin(Star):
 
         header = str(subtitle or "").strip()
         if pages > 1:
-            header = f"{header}（第 {page + 1}/{pages} 页）"
-        header = f"{header}\n点击下方按钮直接执行指令。".lstrip()
+            header = f"{header} · {group}（第 {page + 1}/{pages} 页）"
+        else:
+            header = f"{header} · {group}"
         return [Plain(header), *rows]
 
     async def _dispatch_button_command(
@@ -753,6 +863,8 @@ class HelpPagePlugin(Star):
         try:
             raw_type = event.message_obj.type
             message_type = getattr(raw_type, "value", raw_type)
+            # QQ 官方适配器按 raw_message 判断发送场景；留空会报
+            # “不支持的消息源类型 <class 'NoneType'>”，消息直接丢失。
             abm = await StarTools.create_message(
                 type=message_type,
                 self_id=event.get_self_id(),
@@ -760,6 +872,7 @@ class HelpPagePlugin(Star):
                 sender=event.message_obj.sender,
                 message=[At(qq=event.get_self_id()), Plain(target)],
                 message_str=target,
+                raw_message=event.message_obj.raw_message,
                 group_id=event.message_obj.group_id or "",
             )
             await StarTools.create_event(abm, platform=event.get_platform_id())
