@@ -35,10 +35,16 @@
     "output_mode": {
         "description": "帮助输出方式",
         "type": "string",
-        "options": ["image", "text", "both"],
-        "labels": ["图片", "纯文本（可复制）", "图片+文本"],
+        "options": ["image", "text", "both", "button"],
+        "labels": ["图片", "纯文本（可复制）", "图片+文本", "可点击按钮"],
         "default": "image",
-        "hint": "聊天中发送帮助指令时的输出形式：图片输出帮助图；纯文本输出可直接复制的指令列表；图片+文本两者都发。发送「帮助 文本」可临时只看文本"
+        "hint": "聊天中发送帮助指令时的输出形式：图片输出帮助图；纯文本输出可直接复制的指令列表；图片+文本两者都发；可点击按钮发送按钮菜单（QQ 官方机器人等支持按钮的平台），点按钮直接执行指令。发送「帮助 文本」可临时只看文本"
+    },
+    "button_for_qq_official": {
+        "description": "QQ 官方机器人直接使用按钮",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后，QQ 官方机器人（qq_official / qq_official_webhook）无视「帮助输出方式」，直接发送可点击的指令按钮；其它平台仍按「帮助输出方式」输出。关掉后 QQ 官方也按输出方式走"
     },
     "ignored_plugins": {
         "description": "插件黑名单",

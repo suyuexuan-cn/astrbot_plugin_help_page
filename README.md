@@ -8,7 +8,8 @@
 - **可视化排版**：左栏分「内容调整 / 文字调整 / 画布调整」三个页签，支持搜索、勾选、拖拽排序；右栏实时预览，两栏可一键左右互换。
 - **本地合成**：帮助图由插件自己用 Pillow 绘制，不依赖 AstrBot 的 HTML 转图服务，也不会发起任何网络请求。
 - **分组标题栏可关**：画布调整页签里关掉「显示分组标题栏」后，所有条目连排成一组，不再渲染分组标题条。
-- **输出方式可选**：聊天输出支持「图片 / 纯文本 / 图片+文本」三种形式（配置项 `output_mode`），纯文本版是完整指令列表，方便直接长按复制指令；发送「帮助 文本」也能临时只看纯文本。
+- **输出方式可选**：聊天输出支持「图片 / 纯文本 / 图片+文本 / 可点击按钮」四种形式（配置项 `output_mode`），纯文本版是完整指令列表，方便直接长按复制指令；发送「帮助 文本」也能临时只看纯文本。
+- **按钮菜单**：按钮模式每页最多 20 条指令，点按钮等于替你发送该指令（通过 AstrBot 官方 `StarTools.create_event()` 重新投回消息管道，权限与唤醒规则照旧），点「上一页 / 下一页」翻页。QQ 官方机器人默认直接使用按钮（配置项 `button_for_qq_official`），其它平台仍按 `output_mode` 输出。
 - **文字输出可调**：插件页「文字调整」页签可单独控制纯文本输出的副标题、分组标题、说明、别名与版本行，与帮助图的画布设置互不影响。
 - **AI 文案**：选中条目后可一键「AI 翻译为中文」或「AI 润色」，把英文说明统一成通顺中文。
 - **未注册功能挖掘**：独立的挖掘页面会整段扫描源码，把兜底 handler（如 `@filter.regex('.*', priority=1)`）里的每个 `if` 分支拆成候选，命中注释与字符串字面量作为触发词线索；守卫分支（权限、空值、提前 return）会被剔除，分支按「像不像真实触发词」排序，候选交给 AI 分批归纳。结果记在本页，可随时「再次查找」。
@@ -40,6 +41,8 @@
 `/help` 原先由 AstrBot 内置指令响应（输出本体版本、WebUI 版本与内置指令清单），装上本插件后这条指令被接管：内置 `/help` 会被直接禁用，发 `/help` 得到的是本插件的帮助图，而它原本提供的信息被拆成两处——版本号做成帮助图的版本行，内置指令清单以「AstrBot 内置」分组进图。
 
 帮助图合成失败时（例如字体缺失）会自动降级为纯文本输出，不会丢消息。
+
+按钮模式下帮助会变成按钮菜单：点按钮等于替你发送那条指令，点「上一页 / 下一页」翻页。受平台限制，QQ 键盘最多 5 行、每行 5 键，所以一页最多 20 条（留一行翻页）；不支持按钮的平台会把 `fallback_text` 渲染成文字提示，用「帮助 文本」照样能拿到可复制的列表。
 
 ### 插件页
 
@@ -92,7 +95,8 @@ http://localhost:6185/#/plugin-page/astrbot_plugin_help_page/help
 | `block_builtin_help` | bool | `true` | 屏蔽 AstrBot 自带的 `/help`；开启后 `/help` 完全由本插件接管，内置 help 指令被直接禁用，禁用/卸载插件时自动恢复 |
 | `show_builtin_commands` | bool | `true` | 把 AstrBot 内置指令纳入帮助，统一归到「AstrBot 内置」分组；会覆盖 `ignored_plugins` 里的 `builtin_commands`，内置 `/help` 本身始终不列出 |
 | `show_version` | bool | `true` | 帮助图标题下方显示版本行（AstrBot 本体版本 + WebUI 版本），插件页「标题区」里还能改字号与颜色 |
-| `output_mode` | string | `image` | 聊天帮助输出形式：`image` 图片、`text` 纯文本（可直接复制）、`both` 图片+文本 |
+| `output_mode` | string | `image` | 聊天帮助输出形式：`image` 图片、`text` 纯文本（可直接复制）、`both` 图片+文本、`button` 可点击按钮菜单 |
+| `button_for_qq_official` | bool | `true` | QQ 官方机器人（`qq_official` / `qq_official_webhook`）无视 `output_mode` 直接发按钮菜单；其它平台仍按 `output_mode` |
 | `ignored_plugins` | list | `["astrbot_plugin_help_page", "astrbot", "builtin_commands"]` | 插件黑名单，名单内的插件既不扫描也不挖掘；想让某个内置插件出现在帮助里，把它从名单中删掉。注意 `show_builtin_commands` 开启时 `builtin_commands` 会被覆盖 |
 | `font_path` | string | 空 | 帮助图字体文件路径，留空用插件内置的荆南圆体，再回退系统字体 |
 | `image_title` | string | `功能帮助` | 帮助图默认标题，插件页未单独设置时使用 |

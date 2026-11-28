@@ -2,6 +2,19 @@
 
 本插件的版本变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [1.6.0] - 2026-11-29
+
+### 新增
+
+- **可点击按钮输出**（`output_mode = button`）：帮助变成按钮菜单，每页 20 条，带「上一页 / 下一页」。点按钮会通过 AstrBot 官方 `StarTools.create_event()` 把「用户发送该指令」重新投入消息管道——权限过滤、唤醒前缀与参数解析都走正常流程，等于点击即执行。
+- **QQ 官方机器人直接使用按钮**（配置项 `button_for_qq_official`，默认开启）：QQ 官方适配器（`qq_official` / `qq_official_webhook`）无视 `output_mode`，直接发按钮菜单；其它平台仍按 `output_mode` 输出。
+
+### 升级说明
+
+- 装完请**重启 AstrBot**。
+- 按钮依赖 AstrBot 的 `ActionRow` / `Button` 组件（v4.29.x 已支持），旧版本会自动降级为纯文本，不会报错。
+- 不支持按钮的平台会渲染 `fallback_text`，提示改用「帮助 文本」。
+
 ## [1.5.0] - 2026-11-29
 
 ### 新增

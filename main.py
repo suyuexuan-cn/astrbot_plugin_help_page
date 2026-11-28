@@ -10,8 +10,17 @@ from uuid import uuid4
 
 from astrbot.api import AstrBotConfig
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.star import Context, Star
+from astrbot.api.star import Context, Star, StarTools
 from astrbot.api.web import error_response, json_response, request
+
+try:
+    from astrbot.api.message_components import ActionRow, At, Button, Plain
+
+    _BUTTONS_SUPPORTED = True
+except ImportError:  # 旧版 AstrBot 没有可移植按钮组件，按钮模式自动降级为纯文本
+    ActionRow = At = Button = Plain = None  # type: ignore
+    _BUTTONS_SUPPORTED = False
+
 from astrbot.core.config.default import VERSION
 from astrbot.core.dashboard_assets import get_dashboard_version
 from astrbot.core.star.filter.command import CommandFilter
@@ -43,6 +52,17 @@ CACHE_KEEP = 20
 
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
+
+BUTTON_PAGE_SIZE = 20
+"""按钮模式每页展示的指令数（QQ 键盘上限 5 行 × 5 键，留一行翻页）。"""
+
+
+def _button_handler(func):
+    """AstrBot 支持按钮回调时才注册处理器；旧版本直接返回原方法。"""
+    register = getattr(filter, "button_action", None)
+    if register is None or not _BUTTONS_SUPPORTED:
+        return func
+    return register()(func)
 
 BUILTIN_HELP_MODULE = "astrbot.builtin_stars.builtin_commands.main"
 """AstrBot 自带 `/help` 所在的模块路径（内置插件 builtin_commands）。"""
@@ -238,7 +258,7 @@ class HelpPagePlugin(Star):
         event.stop_event()
 
         query = query.strip()
-        mode = self._output_mode()
+        mode = self._output_mode(event)
         if query.lower() in _TEXT_ONLY_TRIGGERS:
             query = ""
             mode = "text"
@@ -272,6 +292,15 @@ class HelpPagePlugin(Star):
         if mode == "text":
             yield event.plain_result(text_output)
             return
+        if mode == "button":
+            chain = self._build_button_chain(
+                self._button_entries(entries), subtitle, 0
+            )
+            if chain is None:
+                yield event.plain_result(text_output)
+            else:
+                yield event.chain_result(chain)
+            return
         if mode == "both":
             # 文本先直发：两次 yield 会被其它插件的 stop_event 截断，图片就发不出去
             try:
@@ -292,6 +321,40 @@ class HelpPagePlugin(Star):
                 yield event.plain_result(text_output)
             return
         yield event.image_result(str(path))
+
+    # ------------------------------------------------------------------ 按钮回调
+
+    @_button_handler
+    async def help_button(self, event: AstrMessageEvent):
+        """帮助按钮回调：点击指令直接执行，点击翻页则重发新一页按钮。"""
+        interaction = event.get_button_interaction()
+        if interaction is None:
+            return
+        action_id = str(interaction.action_id or "")
+        if not action_id.startswith("help_page:"):
+            return
+        data = interaction.data if isinstance(interaction.data, dict) else {}
+        if action_id == "help_page:page":
+            try:
+                page = int(data.get("page") or 0)
+            except (TypeError, ValueError):
+                page = 0
+            entries = self._button_entries(
+                await self._collect_entries(self.store.state, "", event)
+            )
+            chain = self._build_button_chain(
+                entries, build_subtitle("", len(entries)), page
+            )
+            if chain is not None:
+                yield event.chain_result(chain)
+            return
+        command = str(data.get("command") or "").strip()
+        if not command:
+            return
+        if not await self._dispatch_button_command(
+            event, str(data.get("key") or ""), command
+        ):
+            yield event.plain_result("这条指令已经不存在了，请重新发送「帮助」。")
 
     # ------------------------------------------------------------------ 插件页 API
 
@@ -510,10 +573,25 @@ class HelpPagePlugin(Star):
         """
         return bool(self.config.get("show_builtin_commands", True))
 
-    def _output_mode(self) -> str:
-        """帮助输出方式：image / text / both，配置非法时回退 image。"""
+    def _output_mode(self, event: AstrMessageEvent | None = None) -> str:
+        """帮助输出方式：image / text / both / button，配置非法时回退 image。
+
+        开启「QQ 官方机器人直接使用按钮」后，QQ 官方适配器（qq_official /
+        qq_official_webhook）不看输出方式，直接走按钮模式。
+        """
         mode = str(self.config.get("output_mode") or "image").strip().lower()
-        return mode if mode in {"image", "text", "both"} else "image"
+        if mode not in {"image", "text", "both", "button"}:
+            mode = "image"
+        if mode == "button" and not _BUTTONS_SUPPORTED:
+            return "text"
+        if (
+            event is not None
+            and _BUTTONS_SUPPORTED
+            and self.config.get("button_for_qq_official", True)
+            and str(event.get_platform_name()).startswith("qq_official")
+        ):
+            return "button"
+        return mode
 
     def _appearance_defaults(self) -> dict[str, Any]:
         """插件配置项提供的兜底外观，插件页未覆盖时生效。"""
@@ -555,6 +633,140 @@ class HelpPagePlugin(Star):
         if keyword:
             entries = [e for e in entries if _matches(e, keyword)]
         return entries
+
+    def _button_entries(self, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """筛出可点击执行的条目：必须是真实注册、不带子指令的普通命令。"""
+        result: list[dict[str, Any]] = []
+        for entry in entries:
+            if entry.get("kind") != "command" or entry.get("is_group"):
+                continue
+            if not str(entry.get("command") or "").strip():
+                continue
+            if self._command_for_handler(str(entry.get("key") or "")):
+                result.append(entry)
+        return result
+
+    @staticmethod
+    def _command_for_handler(handler_full_name: str) -> str:
+        """取出某个 handler 真正注册的指令名；找不到返回空串。"""
+        handler = star_handlers_registry.get_handler_by_full_name(handler_full_name)
+        if handler is None or handler.handler_module_path == __name__:
+            return ""
+        for filter_ref in handler.event_filters:
+            if isinstance(filter_ref, CommandFilter):
+                return str(filter_ref.command_name or "").strip()
+        return ""
+
+    @staticmethod
+    def _command_by_display_name(command: str) -> str:
+        """按帮助里显示的指令名反查真实指令名（用户可能改过显示名）。"""
+        for handler in star_handlers_registry:
+            if handler.handler_module_path == __name__:
+                continue
+            for filter_ref in handler.event_filters:
+                if not isinstance(filter_ref, CommandFilter):
+                    continue
+                if command in {filter_ref.command_name, *filter_ref.alias}:
+                    return str(filter_ref.command_name or "")
+        return ""
+
+    def _build_button_chain(
+        self,
+        entries: list[dict[str, Any]],
+        subtitle: str,
+        page: int,
+    ) -> list[Any] | None:
+        """把一页指令排成 ActionRow 键盘；没有可点条目时返回 None。"""
+        if not _BUTTONS_SUPPORTED or not entries:
+            return None
+        pages = max(1, (len(entries) + BUTTON_PAGE_SIZE - 1) // BUTTON_PAGE_SIZE)
+        page = max(0, min(page, pages - 1))
+        start = page * BUTTON_PAGE_SIZE
+        chunk = entries[start : start + BUTTON_PAGE_SIZE]
+
+        rows: list[Any] = []
+        for offset in range(0, len(chunk), 5):
+            buttons = []
+            for index, entry in enumerate(chunk[offset : offset + 5], start + offset):
+                command = str(entry.get("command") or "").strip()
+                if not command:
+                    continue
+                buttons.append(
+                    Button(
+                        id=f"help_page:run:{index}",
+                        label=command,
+                        action=Button.CallbackAction(
+                            data={
+                                "key": str(entry.get("key") or ""),
+                                "command": command,
+                            }
+                        ),
+                    )
+                )
+            if buttons:
+                rows.append(
+                    ActionRow(
+                        buttons=buttons,
+                        fallback_text="当前平台不支持按钮，请发送「帮助 文本」查看可复制的指令列表",
+                    )
+                )
+        if not rows:
+            return None
+
+        nav = []
+        if page > 0:
+            nav.append(
+                Button(
+                    id=f"help_page:page:{page - 1}",
+                    label="上一页",
+                    action=Button.CallbackAction(data={"page": page - 1}),
+                    style=Button.Style.PRIMARY,
+                )
+            )
+        if page < pages - 1:
+            nav.append(
+                Button(
+                    id=f"help_page:page:{page + 1}",
+                    label="下一页",
+                    action=Button.CallbackAction(data={"page": page + 1}),
+                    style=Button.Style.PRIMARY,
+                )
+            )
+        if nav:
+            rows.append(ActionRow(buttons=nav))
+
+        header = str(subtitle or "").strip()
+        if pages > 1:
+            header = f"{header}（第 {page + 1}/{pages} 页）"
+        header = f"{header}\n点击下方按钮直接执行指令。".lstrip()
+        return [Plain(header), *rows]
+
+    async def _dispatch_button_command(
+        self, event: AstrMessageEvent, key: str, command: str
+    ) -> bool:
+        """把按钮点击还原成「用户发送了该指令」，交回 AstrBot 管道执行。"""
+        target = self._command_for_handler(key)
+        if not target:
+            target = self._command_by_display_name(command)
+        if not target:
+            return False
+        try:
+            raw_type = event.message_obj.type
+            message_type = getattr(raw_type, "value", raw_type)
+            abm = await StarTools.create_message(
+                type=message_type,
+                self_id=event.get_self_id(),
+                session_id=event.get_session_id(),
+                sender=event.message_obj.sender,
+                message=[At(qq=event.get_self_id()), Plain(target)],
+                message_str=target,
+                group_id=event.message_obj.group_id or "",
+            )
+            await StarTools.create_event(abm, platform=event.get_platform_id())
+        except Exception as e:  # noqa: BLE001 - 平台/版本差异不应让插件崩掉
+            self.logger.warning(f"按钮指令重放失败: {e}")
+            return False
+        return True
 
     def _new_image_path(self) -> Path:
         """为本次帮助图分配一个缓存文件路径，并清理过期文件。"""
