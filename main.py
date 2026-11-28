@@ -281,9 +281,10 @@ class HelpPagePlugin(Star):
             self.store.appearance(self._appearance_defaults())
         )
         text_options = self.store.state.get("text") or {}
+        text_subtitle = str(text_options.get("subtitle") or "").strip() or subtitle
         text_output = build_text(
             groups,
-            str(text_options.get("subtitle") or "").strip() or subtitle,
+            text_subtitle,
             text_options.get("show_group_header", True),
             theme.feature_mark,
             theme.version_text,
@@ -297,7 +298,7 @@ class HelpPagePlugin(Star):
             return
         if mode == "button":
             chain = self._build_button_chain(
-                self._button_entries(entries), subtitle, 0
+                self._button_entries(entries), text_subtitle, 0
             )
             if chain is None:
                 yield event.plain_result(text_output)
@@ -352,8 +353,13 @@ class HelpPagePlugin(Star):
         entries = self._button_entries(
             await self._collect_entries(self.store.state, "", event)
         )
+        text_options = self.store.state.get("text") or {}
+        text_subtitle = (
+            str(text_options.get("subtitle") or "").strip()
+            or build_subtitle("", len(entries))
+        )
         chain = self._build_button_chain(
-            entries, build_subtitle("", len(entries)), page, str(data.get("g") or "")
+            entries, text_subtitle, page, str(data.get("g") or "")
         )
         if chain is not None:
             yield event.chain_result(chain)
@@ -674,15 +680,8 @@ class HelpPagePlugin(Star):
 
     @staticmethod
     def _button_label(entry: dict[str, Any]) -> str:
-        """QQ 键盘标签最长 10 个字符，主指令太长时退而用更短的别名。"""
-        command = str(entry.get("command") or "").strip()
-        if len(command) <= 10:
-            return command
-        for alias in entry.get("aliases") or []:
-            text = str(alias).strip()
-            if 0 < len(text) <= 10:
-                return text
-        return command
+        """按钮文字直接用插件页「指令」里设置的显示名；太长请在页内改短。"""
+        return str(entry.get("command") or "").strip()
 
     @staticmethod
     def _button_groups(entries: list[dict[str, Any]]) -> list[str]:

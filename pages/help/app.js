@@ -1404,7 +1404,7 @@ function openEntryEditor(entry) {
     fieldNode(
       "指令",
       nameInput,
-      `${commandHint}。写多个用 / 或空格分隔，第一个作主指令，其余自动进别名`,
+      `${commandHint}。写多个用 / 或空格分隔，第一个作主指令，其余自动进别名；按钮模式直接用这个显示名当按钮文字（QQ 键盘上限 10 字符，太长请改短）`,
     ),
   );
   body.append(fieldNode("类型", kindField, featureKindHint()));
