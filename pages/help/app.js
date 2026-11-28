@@ -1266,7 +1266,7 @@ function renderTextPanel() {
   panel.append(auto);
 }
 
-const BUTTON_DEFAULTS = { group_first: true, page_size: 12, per_row: 3, hint: "" };
+const BUTTON_DEFAULTS = { mode: "group", nav: "step", page_size: 12, per_row: 3, hint: "" };
 
 function buttonValue(name) {
   const raw = model.state.button ? model.state.button[name] : undefined;
@@ -1312,11 +1312,23 @@ function renderButtonPanel() {
       "改完点右上角「保存」；QQ 键盘最多 5 行 × 5 键，每页条数会被压到 每行 × 4。",
     ),
     fieldNode(
-      "按分组分页",
-      checkbox(buttonValue("group_first"), (checked) =>
-        setButtonValue("group_first", checked),
+      "分页方式",
+      optionSelect(
+        ["group", "flat", "first_char"],
+        ["按分组", "平铺", "按首字"],
+        buttonValue("mode"),
+        (value) => setButtonValue("mode", value),
       ),
-      "关掉后所有指令平铺翻页，不再有分组首页",
+      "按分组=先选分组再翻页；平铺=所有指令一起翻；按首字=数字/字母/汉字首字分组",
+    ),
+    fieldNode(
+      "翻页按钮",
+      optionSelect(
+        ["step", "edges", "numbers"],
+        ["上一页 / 下一页", "首页 / 末页 + 上下页", "页码"],
+        buttonValue("nav"),
+        (value) => setButtonValue("nav", value),
+      ),
     ),
     fieldNode(
       "每页条数",
@@ -1539,6 +1551,18 @@ function closeModal() {
   $("modal").classList.add("is-hidden");
   $("modal-body").replaceChildren();
   modalConfirm = null;
+}
+
+function optionSelect(options, labels, value, onChange) {
+  const select = el("select");
+  options.forEach((name, index) => {
+    const option = el("option", null, labels[index]);
+    option.value = name;
+    if (name === value) option.selected = true;
+    select.append(option);
+  });
+  select.addEventListener("change", () => onChange(select.value));
+  return select;
 }
 
 function permissionSelect(value) {

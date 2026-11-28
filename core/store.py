@@ -467,6 +467,12 @@ def _normalize_button(raw: Any) -> dict[str, Any]:
     button: dict[str, Any] = {}
     if isinstance(raw.get("group_first"), bool):
         button["group_first"] = raw["group_first"]
+    mode = str(raw.get("mode") or "")
+    if mode in {"group", "flat", "first_char"}:
+        button["mode"] = mode
+    nav = str(raw.get("nav") or "")
+    if nav in {"step", "edges", "numbers"}:
+        button["nav"] = nav
     for name, low, high in (("page_size", 1, 20), ("per_row", 1, 5)):
         try:
             value = int(raw.get(name))

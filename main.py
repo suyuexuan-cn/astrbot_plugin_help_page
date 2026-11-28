@@ -720,8 +720,16 @@ class HelpPagePlugin(Star):
         except (TypeError, ValueError):
             pass
         page_size = min(page_size, per_row * 4)
+        mode = str(raw.get("mode") or "")
+        if mode not in {"group", "flat", "first_char"}:
+            mode = "flat" if raw.get("group_first") is False else "group"
+        nav = str(raw.get("nav") or "")
+        if nav not in {"step", "edges", "numbers"}:
+            nav = "step"
         return {
-            "group_first": raw.get("group_first", True) is not False,
+            "group_first": mode != "flat",
+            "mode": mode,
+            "nav": nav,
             "per_row": per_row,
             "page_size": page_size,
             "hint": str(raw.get("hint") or "").strip()
@@ -734,14 +742,107 @@ class HelpPagePlugin(Star):
         return str(entry.get("command") or "").strip()
 
     @staticmethod
-    def _button_groups(entries: list[dict[str, Any]]) -> list[str]:
-        """按条目顺序收集分组名。"""
+    def _button_groups(
+        entries: list[dict[str, Any]], mode: str = "group"
+    ) -> list[str]:
+        """按条目顺序收集分组键：group=帮助分组，first_char=指令首字。"""
         names: list[str] = []
         for entry in entries:
-            name = str(entry.get("group") or "其他")
+            name = _button_bucket(entry, mode)
             if name not in names:
                 names.append(name)
         return names
+
+    def _nav_buttons(
+        self,
+        options: dict[str, Any],
+        page: int,
+        pages: int,
+        group: str,
+        back: bool,
+    ) -> list[Any]:
+        """翻页按钮：step=上/下页，edges=首页末页+上下，numbers=页码。"""
+        nav: list[Any] = []
+        if back:
+            nav.append(
+                Button(
+                    id="help_page:nav:back",
+                    label="返回",
+                    action=Button.CallbackAction(data={"g": ""}),
+                )
+            )
+        nav_style = options["nav"]
+        if nav_style == "numbers":
+            capacity = 5 - (1 if back else 0)
+            start = max(0, min(page - capacity // 2, pages - capacity))
+            end = min(pages, start + capacity)
+            for index in range(start, end):
+                nav.append(
+                    Button(
+                        id=f"help_page:page:{index}",
+                        label=str(index + 1),
+                        action=Button.CallbackAction(data={"g": group, "p": index}),
+                        style=(
+                            Button.Style.PRIMARY
+                            if index == page
+                            else Button.Style.DEFAULT
+                        ),
+                    )
+                )
+            return nav
+        if nav_style == "edges":
+            if page > 0:
+                nav.append(
+                    Button(
+                        id="help_page:nav:first",
+                        label="首页",
+                        action=Button.CallbackAction(data={"g": group, "p": 0}),
+                    )
+                )
+                nav.append(
+                    Button(
+                        id="help_page:nav:prev",
+                        label="上一页",
+                        action=Button.CallbackAction(data={"g": group, "p": page - 1}),
+                        style=Button.Style.PRIMARY,
+                    )
+                )
+            if page < pages - 1:
+                nav.append(
+                    Button(
+                        id="help_page:nav:next",
+                        label="下一页",
+                        action=Button.CallbackAction(data={"g": group, "p": page + 1}),
+                        style=Button.Style.PRIMARY,
+                    )
+                )
+                nav.append(
+                    Button(
+                        id="help_page:nav:last",
+                        label="末页",
+                        action=Button.CallbackAction(data={"g": group, "p": pages - 1}),
+                    )
+                )
+            return nav
+        if page > 0:
+            nav.append(
+                Button(
+                    id="help_page:nav:prev",
+                    label="上一页",
+                    action=Button.CallbackAction(data={"g": group, "p": page - 1}),
+                    style=Button.Style.PRIMARY,
+                )
+            )
+        if page < pages - 1:
+            nav.append(
+                Button(
+                    id="help_page:nav:next",
+                    label="下一页",
+                    action=Button.CallbackAction(data={"g": group, "p": page + 1}),
+                    style=Button.Style.PRIMARY,
+                )
+            )
+        return nav
 
     def _build_group_chain(
         self,
@@ -779,25 +880,7 @@ class HelpPagePlugin(Star):
         if not rows:
             return None
 
-        nav = []
-        if page > 0:
-            nav.append(
-                Button(
-                    id=f"help_page:nav:{page - 1}",
-                    label="上一页",
-                    action=Button.CallbackAction(data={"g": "", "p": page - 1}),
-                    style=Button.Style.PRIMARY,
-                )
-            )
-        if page < pages - 1:
-            nav.append(
-                Button(
-                    id=f"help_page:nav:{page + 1}",
-                    label="下一页",
-                    action=Button.CallbackAction(data={"g": "", "p": page + 1}),
-                    style=Button.Style.PRIMARY,
-                )
-            )
+        nav = self._nav_buttons(options, page, pages, "", False)
         if nav:
             rows.append(ActionRow(buttons=nav))
 
@@ -819,20 +902,18 @@ class HelpPagePlugin(Star):
         if not _BUTTONS_SUPPORTED or not entries:
             return None
         options = self._button_options()
-        names = self._button_groups(entries)
+        mode = options["mode"]
+        names = self._button_groups(entries, mode)
         page_size = options["page_size"]
         per_row = options["per_row"]
 
-        if options["group_first"] and not group:
-            if len(names) > 1:
-                return self._build_group_chain(names, subtitle, page)
-            group = names[0]
-
-        if options["group_first"] and group:
+        if mode != "flat":
+            if not group:
+                if len(names) > 1:
+                    return self._build_group_chain(names, subtitle, page)
+                group = names[0]
             group_entries = [
-                entry
-                for entry in entries
-                if str(entry.get("group") or "其他") == group
+                entry for entry in entries if _button_bucket(entry, mode) == group
             ]
         else:
             group = ""
@@ -872,33 +953,8 @@ class HelpPagePlugin(Star):
         if not rows:
             return None
 
-        nav = []
-        if options["group_first"] and len(names) > 1:
-            nav.append(
-                Button(
-                    id="help_page:nav:back",
-                    label="返回分组",
-                    action=Button.CallbackAction(data={"g": ""}),
-                )
-            )
-        if page > 0:
-            nav.append(
-                Button(
-                    id=f"help_page:nav:{page - 1}",
-                    label="上一页",
-                    action=Button.CallbackAction(data={"g": group, "p": page - 1}),
-                    style=Button.Style.PRIMARY,
-                )
-            )
-        if page < pages - 1:
-            nav.append(
-                Button(
-                    id=f"help_page:nav:{page + 1}",
-                    label="下一页",
-                    action=Button.CallbackAction(data={"g": group, "p": page + 1}),
-                    style=Button.Style.PRIMARY,
-                )
-            )
+        back = mode != "flat" and len(names) > 1
+        nav = self._nav_buttons(options, page, pages, group, back)
         if nav:
             rows.append(ActionRow(buttons=nav))
 
@@ -962,6 +1018,21 @@ class HelpPagePlugin(Star):
                 stale.unlink()
             except OSError:
                 pass
+
+
+def _button_bucket(entry: dict[str, Any], mode: str) -> str:
+    """按钮分组键：group 用帮助分组，first_char 用指令首字（数字归 #）。"""
+    if mode != "first_char":
+        return str(entry.get("group") or "其他")
+    command = str(entry.get("command") or "").strip()
+    if not command:
+        return "#"
+    first = command[0]
+    if first.isdigit():
+        return "#"
+    if first.isascii() and first.isalpha():
+        return first.upper()
+    return first
 
 
 def _matches(entry: dict[str, Any], keyword: str) -> bool:
