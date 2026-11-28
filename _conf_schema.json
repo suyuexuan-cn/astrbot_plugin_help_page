@@ -41,10 +41,10 @@
         "hint": "聊天中发送帮助指令时的输出形式：图片=帮助图；图片文字=图和可复制的文字一起发；文字=只发可复制的纯文本。发送「帮助 文本」可临时只看文本"
     },
     "button_mode": {
-        "description": "使用可点击按钮（目前仅 QQ 官方机器人）",
+        "description": "使用可点击按钮（测试功能）",
         "type": "bool",
         "default": false,
-        "hint": "开启后，QQ 官方机器人（qq_official / qq_official_webhook）无视「帮助输出方式」，直接发送可点击的指令按钮；目前可用但极不稳定。其它平台暂不支持，仍按「帮助输出方式」输出。默认关闭"
+        "hint": "仅在部分场景下测试过，且未能正常使用（按钮发送与点击在 QQ 官方侧不稳定）。开启后仅 QQ 官方机器人（qq_official / qq_official_webhook）会尝试直接发按钮；其它平台暂不支持，仍按「帮助输出方式」输出。默认关闭，建议保持关闭"
     },
     "ignored_plugins": {
         "description": "插件黑名单",
