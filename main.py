@@ -282,15 +282,12 @@ class HelpPagePlugin(Star):
         )
         text_options = self.store.state.get("text") or {}
         text_subtitle = str(text_options.get("subtitle") or "").strip() or subtitle
-        text_output = build_text(
+        text_output = self._render_text(
             groups,
             text_subtitle,
-            text_options.get("show_group_header", True),
+            text_options,
             theme.feature_mark,
             theme.version_text,
-            text_options.get("show_version", True),
-            text_options.get("show_description", True),
-            text_options.get("show_alias", True),
         )
 
         if mode == "text":
@@ -420,20 +417,26 @@ class HelpPagePlugin(Star):
 
         groups = build_groups(entries, state)
         subtitle = build_subtitle("", len(entries))
+        appearance = await self._with_version(
+            merge_appearance(self._appearance_defaults(), state.get("appearance"))
+        )
         try:
-            data = await render_help_png_bytes(
-                groups,
-                await self._with_version(
-                    merge_appearance(
-                        self._appearance_defaults(), state.get("appearance")
-                    )
-                ),
-                subtitle,
-            )
+            data = await render_help_png_bytes(groups, appearance, subtitle)
         except Exception as e:  # noqa: BLE001 - 参数越界或字体缺失都可能抛错，统一回给页面
             self.logger.error(f"预览合成失败: {e}")
             return error_response(f"预览合成失败：{e}", status_code=500)
 
+        text_options = state.get("text") or {}
+        text_subtitle = str(text_options.get("subtitle") or "").strip() or subtitle
+        auto_text = self._render_text(
+            groups,
+            text_subtitle,
+            {key: value for key, value in text_options.items() if key != "body"},
+            appearance.feature_mark,
+            appearance.version_text,
+        )
+        body = str(text_options.get("body") or "")
+        text = body if body.strip() else auto_text
         return json_response(
             {
                 "image": "data:image/png;base64,"
@@ -442,6 +445,8 @@ class HelpPagePlugin(Star):
                 "count": len(entries),
                 "groups": len(groups),
                 "subtitle": subtitle,
+                "text": text,
+                "auto_text": auto_text,
             }
         )
 
@@ -679,6 +684,51 @@ class HelpPagePlugin(Star):
         return ""
 
     @staticmethod
+    def _render_text(
+        groups: list[dict[str, Any]],
+        subtitle: str,
+        options: dict[str, Any],
+        feature_mark: str,
+        version_text: str,
+    ) -> str:
+        """文字输出：页内自由编辑过就直接用它，否则按条目自动生成。"""
+        body = str(options.get("body") or "")
+        if body.strip():
+            return body
+        return build_text(
+            groups,
+            subtitle,
+            options.get("show_group_header", True),
+            feature_mark,
+            version_text,
+            options.get("show_version", True),
+            options.get("show_description", True),
+            options.get("show_alias", True),
+        )
+
+    def _button_options(self) -> dict[str, Any]:
+        """按钮菜单的页内设置：分组首页、每页条数、每行按钮数、提示文字。"""
+        raw = self.store.state.get("button") or {}
+        per_row = 3
+        page_size = BUTTON_PAGE_SIZE
+        try:
+            per_row = max(1, min(5, int(raw.get("per_row") or per_row)))
+        except (TypeError, ValueError):
+            pass
+        try:
+            page_size = max(1, min(20, int(raw.get("page_size") or page_size)))
+        except (TypeError, ValueError):
+            pass
+        page_size = min(page_size, per_row * 4)
+        return {
+            "group_first": raw.get("group_first", True) is not False,
+            "per_row": per_row,
+            "page_size": page_size,
+            "hint": str(raw.get("hint") or "").strip()
+            or "点击下方按钮直接执行指令。",
+        }
+
+    @staticmethod
     def _button_label(entry: dict[str, Any]) -> str:
         """按钮文字直接用插件页「指令」里设置的显示名；太长请在页内改短。"""
         return str(entry.get("command") or "").strip()
@@ -702,20 +752,22 @@ class HelpPagePlugin(Star):
         """分组索引页：每个分组一个按钮，点进去看该组指令。"""
         if not _BUTTONS_SUPPORTED or not names:
             return None
-        pages = max(1, (len(names) + BUTTON_PAGE_SIZE - 1) // BUTTON_PAGE_SIZE)
+        options = self._button_options()
+        page_size = options["page_size"]
+        pages = max(1, (len(names) + page_size - 1) // page_size)
         page = max(0, min(page, pages - 1))
-        start = page * BUTTON_PAGE_SIZE
-        chunk = names[start : start + BUTTON_PAGE_SIZE]
+        start = page * page_size
+        chunk = names[start : start + page_size]
 
         rows: list[Any] = []
-        for offset in range(0, len(chunk), BUTTON_PER_ROW):
+        for offset in range(0, len(chunk), options["per_row"]):
             buttons = [
                 Button(
                     id=f"help_page:group:{start + offset + i}",
                     label=name,
                     action=Button.CallbackAction(data={"g": name}),
                 )
-                for i, name in enumerate(chunk[offset : offset + BUTTON_PER_ROW])
+                for i, name in enumerate(chunk[offset : offset + options["per_row"]])
             ]
             if buttons:
                 rows.append(
@@ -754,7 +806,7 @@ class HelpPagePlugin(Star):
             header = f"{header} · 选择分组（第 {page + 1}/{pages} 页）"
         else:
             header = f"{header} · 选择分组"
-        return [Plain(header), *rows]
+        return [Plain(f"{header}\n{options['hint']}"), *rows]
 
     def _build_button_chain(
         self,
@@ -766,28 +818,35 @@ class HelpPagePlugin(Star):
         """把一页指令排成 ActionRow 键盘；只有一个分组时直接进指令页。"""
         if not _BUTTONS_SUPPORTED or not entries:
             return None
+        options = self._button_options()
         names = self._button_groups(entries)
-        if not group:
+        page_size = options["page_size"]
+        per_row = options["per_row"]
+
+        if options["group_first"] and not group:
             if len(names) > 1:
                 return self._build_group_chain(names, subtitle, page)
             group = names[0]
 
-        group_entries = [
-            entry for entry in entries if str(entry.get("group") or "其他") == group
-        ]
-        pages = max(
-            1, (len(group_entries) + BUTTON_PAGE_SIZE - 1) // BUTTON_PAGE_SIZE
-        )
+        if options["group_first"] and group:
+            group_entries = [
+                entry
+                for entry in entries
+                if str(entry.get("group") or "其他") == group
+            ]
+        else:
+            group = ""
+            group_entries = entries
+
+        pages = max(1, (len(group_entries) + page_size - 1) // page_size)
         page = max(0, min(page, pages - 1))
-        start = page * BUTTON_PAGE_SIZE
-        chunk = group_entries[start : start + BUTTON_PAGE_SIZE]
+        start = page * page_size
+        chunk = group_entries[start : start + page_size]
 
         rows: list[Any] = []
-        for offset in range(0, len(chunk), BUTTON_PER_ROW):
+        for offset in range(0, len(chunk), per_row):
             buttons = []
-            for index, entry in enumerate(
-                chunk[offset : offset + BUTTON_PER_ROW], start + offset
-            ):
+            for index, entry in enumerate(chunk[offset : offset + per_row], start + offset):
                 command = str(entry.get("command") or "").strip()
                 if not command:
                     continue
@@ -814,7 +873,7 @@ class HelpPagePlugin(Star):
             return None
 
         nav = []
-        if len(names) > 1:
+        if options["group_first"] and len(names) > 1:
             nav.append(
                 Button(
                     id="help_page:nav:back",
@@ -844,11 +903,11 @@ class HelpPagePlugin(Star):
             rows.append(ActionRow(buttons=nav))
 
         header = str(subtitle or "").strip()
-        if pages > 1:
-            header = f"{header} · {group}（第 {page + 1}/{pages} 页）"
-        else:
+        if group:
             header = f"{header} · {group}"
-        return [Plain(header), *rows]
+        if pages > 1:
+            header = f"{header}（第 {page + 1}/{pages} 页）"
+        return [Plain(f"{header}\n{options['hint']}"), *rows]
 
     async def _dispatch_button_command(
         self, event: AstrMessageEvent, key: str, command: str

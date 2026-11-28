@@ -81,6 +81,7 @@
         "description": "AI 文案模型",
         "type": "string",
         "default": "",
-        "hint": "用于插件页的说明翻译/润色与未注册功能挖掘，填写模型 Provider ID；留空使用当前默认对话模型"
+        "_special": "select_provider",
+        "hint": "用于插件页的说明翻译/润色与未注册功能挖掘；直接下拉选择 AstrBot 已配置的模型，留空使用当前默认对话模型"
     }
 }

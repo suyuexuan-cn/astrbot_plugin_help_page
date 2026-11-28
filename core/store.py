@@ -38,7 +38,7 @@ LEGACY_FILE = "help_data.json"
 CONTENT_FIELDS = ("hidden", "overrides", "custom", "groups", "order")
 """写入文本内容文件的字段。"""
 
-CANVAS_FIELDS = ("appearance", "text", "ui")
+CANVAS_FIELDS = ("appearance", "text", "button", "ui")
 """写入画布内容文件的字段。"""
 
 MINING_FIELDS = ("mining", "dismissed", "mine_meta")
@@ -65,6 +65,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "custom": [],
     "appearance": {},
     "text": {},
+    "button": {},
     "groups": {},
     "order": [],
     "ui": {},
@@ -297,6 +298,7 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
         "order": order,
         "ui": _normalize_ui(state.get("ui")),
         "text": _normalize_text(state.get("text")),
+        "button": _normalize_button(state.get("button")),
         "mining": _normalize_mining(state.get("mining")),
         "dismissed": _normalize_dismissed(state.get("dismissed")),
         "mine_meta": _normalize_mine_meta(state.get("mine_meta")),
@@ -445,7 +447,36 @@ def _normalize_text(raw: Any) -> dict[str, Any]:
     subtitle = str(raw.get("subtitle") or "").strip()
     if subtitle:
         text["subtitle"] = subtitle
+    body = raw.get("body")
+    if isinstance(body, str) and body.strip():
+        text["body"] = body
     return text
+
+
+def _normalize_button(raw: Any) -> dict[str, Any]:
+    """校验「按钮调整」页签的选项，只保留认识的字段。
+
+    Args:
+        raw: 页面提交的按钮菜单选项。
+
+    Returns:
+        group_first / page_size / per_row / hint 的映射；没提交过则为空字典。
+    """
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    button: dict[str, Any] = {}
+    if isinstance(raw.get("group_first"), bool):
+        button["group_first"] = raw["group_first"]
+    for name, low, high in (("page_size", 1, 20), ("per_row", 1, 5)):
+        try:
+            value = int(raw.get(name))
+        except (TypeError, ValueError):
+            continue
+        button[name] = max(low, min(high, value))
+    hint = str(raw.get("hint") or "").strip()
+    if hint:
+        button["hint"] = hint
+    return button
 
 
 def _normalize_appearance(raw: Any) -> dict[str, Any]:

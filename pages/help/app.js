@@ -79,6 +79,22 @@ function checkbox(checked, onToggle) {
   return node;
 }
 
+function numberInput(value, min, max, onChange) {
+  const node = el("input");
+  node.type = "number";
+  node.min = String(min);
+  node.max = String(max);
+  node.value = String(value);
+  node.addEventListener("change", () => {
+    let next = Number(node.value);
+    if (!Number.isFinite(next)) next = min;
+    next = Math.max(min, Math.min(max, Math.round(next)));
+    node.value = String(next);
+    onChange(next);
+  });
+  return node;
+}
+
 function chip(text, className) {
   return el("span", className ? `chip ${className}` : "chip", text);
 }
@@ -198,6 +214,7 @@ const model = {
     custom: [],
     appearance: {},
     text: {},
+    button: {},
     groups: {},
     order: [],
     ui: {},
@@ -222,6 +239,11 @@ const model = {
   busy: false,
   tab: "content",
   swapped: false,
+  previewMode: "image",
+  previewImage: "",
+  previewText: "",
+  autoText: "",
+  previewError: "",
 };
 
 function applyState(raw) {
@@ -239,6 +261,7 @@ function applyState(raw) {
         ? source.appearance
         : {},
     text: source.text && typeof source.text === "object" ? source.text : {},
+    button: source.button && typeof source.button === "object" ? source.button : {},
     groups:
       source.groups && typeof source.groups === "object" ? source.groups : {},
     order: Array.isArray(source.order) ? source.order.slice() : [],
@@ -250,7 +273,7 @@ function applyState(raw) {
         ? source.mine_meta
         : {},
   };
-  model.tab = ["content", "text", "canvas"].includes(ui.tab)
+  model.tab = ["content", "text", "button", "canvas"].includes(ui.tab)
     ? ui.tab
     : "content";
   model.swapped = ui.swapped === true;
@@ -491,6 +514,7 @@ function collectState() {
     custom: model.state.custom,
     appearance: model.state.appearance,
     text: model.state.text,
+    button: model.state.button,
     groups,
     order: entries.map((entry) => entry.key),
     ui: { tab: model.tab, swapped: model.swapped },
@@ -1137,16 +1161,73 @@ function setTextSubtitle(value) {
   schedulePreview();
 }
 
-/** 「文字调整」页签：控制纯文本输出的显示项（与画布调整互不影响）。 */
+function textBody() {
+  return (model.state.text && model.state.text.body) || "";
+}
+
+function setTextBody(value) {
+  model.state.text = { ...(model.state.text || {}) };
+  const text = String(value || "");
+  if (text.trim()) {
+    model.state.text.body = text;
+  } else {
+    delete model.state.text.body;
+  }
+  markDirty();
+  schedulePreview();
+}
+
+/** 「文字调整」页签：直接编辑聊天里要发出的整段文本，随时可按条目重新生成。 */
 function renderTextPanel() {
   const panel = $("text-panel");
   panel.replaceChildren();
 
-  const node = el("details", "section");
-  node.open = true;
-  node.append(el("summary", null, "纯文本输出"));
-  const body = el("div", "section-body");
-  body.append(
+  const editorSection = el("details", "section");
+  editorSection.open = true;
+  editorSection.append(el("summary", null, "文本内容（可直接编辑）"));
+  const editorBody = el("div", "section-body");
+
+  const area = el("textarea", "text-editor");
+  area.value = textBody();
+  area.spellcheck = false;
+  area.placeholder = "留空 = 按下面的自动选项生成";
+  area.addEventListener("input", () => setTextBody(area.value));
+
+  const toolbar = el("div", "toolbar");
+  toolbar.append(
+    button("从条目重新生成", "btn tiny", () => {
+      if (!model.autoText) {
+        toast("预览还没生成，稍后再试");
+        return;
+      }
+      area.value = model.autoText;
+      setTextBody(model.autoText);
+      toast("已按当前条目重新生成，可继续手改");
+    }),
+    button("恢复自动生成", "btn tiny", () => {
+      area.value = model.autoText || "";
+      setTextBody("");
+      toast("已删除手改内容，恢复按条目自动生成");
+    }),
+  );
+
+  editorBody.append(
+    toolbar,
+    area,
+    el(
+      "div",
+      "field-hint",
+      "直接改这里 → 保存后聊天发出的就是这段文字；右侧预览切到「文字」可看实时效果。",
+    ),
+  );
+  editorSection.append(editorBody);
+  panel.append(editorSection);
+
+  const auto = el("details", "section");
+  auto.open = false;
+  auto.append(el("summary", null, "自动生成选项"));
+  const autoBody = el("div", "section-body");
+  autoBody.append(
     fieldNode(
       "副标题",
       textInput(
@@ -1154,7 +1235,7 @@ function renderTextPanel() {
         "留空则显示自动统计的条数",
         setTextSubtitle,
       ),
-      "文本输出第一行；图片副标题仍在「画布调整」里改",
+      "只在没有手改文本时生效",
     ),
     fieldNode(
       "显示分组标题",
@@ -1179,6 +1260,80 @@ function renderTextPanel() {
       checkbox(textValue("show_version"), (checked) =>
         setTextValue("show_version", checked),
       ),
+    ),
+  );
+  auto.append(autoBody);
+  panel.append(auto);
+}
+
+const BUTTON_DEFAULTS = { group_first: true, page_size: 12, per_row: 3, hint: "" };
+
+function buttonValue(name) {
+  const raw = model.state.button ? model.state.button[name] : undefined;
+  return raw === undefined ? BUTTON_DEFAULTS[name] : raw;
+}
+
+function setButtonValue(name, value) {
+  model.state.button = { ...(model.state.button || {}) };
+  if (value === BUTTON_DEFAULTS[name]) {
+    delete model.state.button[name];
+  } else {
+    model.state.button[name] = value;
+  }
+  markDirty();
+  schedulePreview();
+}
+
+function setButtonHint(value) {
+  model.state.button = { ...(model.state.button || {}) };
+  const text = String(value || "").trim();
+  if (text) {
+    model.state.button.hint = text;
+  } else {
+    delete model.state.button.hint;
+  }
+  markDirty();
+  schedulePreview();
+}
+
+/** 「按钮调整」页签：官方 QQ 机器人按钮菜单的分组 / 分页 / 提示文字。 */
+function renderButtonPanel() {
+  const panel = $("button-panel");
+  panel.replaceChildren();
+
+  const node = el("details", "section");
+  node.open = true;
+  node.append(el("summary", null, "官方 QQ 机器人按钮"));
+  const body = el("div", "section-body");
+  body.append(
+    el(
+      "div",
+      "field-hint",
+      "改完点右上角「保存」；QQ 键盘最多 5 行 × 5 键，每页条数会被压到 每行 × 4。",
+    ),
+    fieldNode(
+      "按分组分页",
+      checkbox(buttonValue("group_first"), (checked) =>
+        setButtonValue("group_first", checked),
+      ),
+      "关掉后所有指令平铺翻页，不再有分组首页",
+    ),
+    fieldNode(
+      "每页条数",
+      numberInput(buttonValue("page_size"), 1, 20, (value) =>
+        setButtonValue("page_size", value),
+      ),
+    ),
+    fieldNode(
+      "每行按钮",
+      numberInput(buttonValue("per_row"), 1, 5, (value) =>
+        setButtonValue("per_row", value),
+      ),
+    ),
+    fieldNode(
+      "提示文字",
+      textInput(buttonValue("hint"), "点击下方按钮直接执行指令。", setButtonHint),
+      "按钮菜单第一行下方的那句话",
     ),
   );
   node.append(body);
@@ -1296,7 +1451,7 @@ function setSwapped(swapped) {
 
 /** 同步左栏页签与左右互换状态；两者都会随配置一起保存。 */
 function renderTabs() {
-  for (const tab of ["content", "text", "canvas"]) {
+  for (const tab of ["content", "text", "button", "canvas"]) {
     $(`tab-btn-${tab}`).classList.toggle("is-active", model.tab === tab);
     $(`tab-${tab}`).classList.toggle("is-hidden", model.tab !== tab);
   }
@@ -1314,27 +1469,52 @@ function schedulePreview() {
   model.previewTimer = setTimeout(refreshPreview, PREVIEW_DELAY);
 }
 
+function setPreviewMode(mode) {
+  model.previewMode = mode === "text" ? "text" : "image";
+  renderPreview();
+}
+
+function renderPreview() {
+  const imageMode = model.previewMode === "image";
+  $("preview-mode-image").classList.toggle("is-active", imageMode);
+  $("preview-mode-text").classList.toggle("is-active", !imageMode);
+  const image = $("preview-img");
+  const text = $("preview-text");
+  const empty = $("preview-empty");
+  const hasImage = Boolean(model.previewImage);
+  const hasText = Boolean(model.previewText);
+  image.hidden = !imageMode || !hasImage;
+  if (hasImage) image.src = model.previewImage;
+  text.hidden = imageMode || !hasText;
+  text.textContent = hasText ? model.previewText : "";
+  const has = imageMode ? hasImage : hasText;
+  empty.hidden = has;
+  if (!has) {
+    empty.textContent = model.previewError || "点击「刷新预览」生成预览";
+  }
+}
+
 async function refreshPreview() {
   clearTimeout(model.previewTimer);
   const sequence = (model.previewSeq += 1);
   const meta = $("preview-meta");
-  const image = $("preview-img");
-  const empty = $("preview-empty");
-  meta.textContent = "合成中…";
+  meta.textContent = "生成中…";
   try {
     const result = await bridge.apiPost("preview", { state: collectState() });
     if (sequence !== model.previewSeq) return;
-    image.src = result.image;
-    image.hidden = false;
-    empty.hidden = true;
-    meta.textContent = `${result.count} 条 · ${result.groups} 组 · ${formatBytes(result.bytes)}`;
+    model.previewImage = result.image || "";
+    model.previewText = result.text || "";
+    model.autoText = result.auto_text || "";
+    model.previewError = "";
+    meta.textContent = `${result.count} 条 · ${result.groups} 组 · 图片 ${formatBytes(result.bytes)} · 文本 ${model.previewText.length} 字`;
+    renderPreview();
   } catch (error) {
     if (sequence !== model.previewSeq) return;
-    image.hidden = true;
-    image.removeAttribute("src");
-    empty.hidden = false;
-    empty.textContent = `预览失败：${error.message}`;
+    model.previewImage = "";
+    model.previewText = "";
+    model.previewError = `预览失败：${error.message}`;
     meta.textContent = "预览失败";
+    renderPreview();
   }
 }
 
@@ -2128,6 +2308,7 @@ function renderAll() {
   renderPanel();
   renderCanvasHead();
   renderTextPanel();
+  renderButtonPanel();
   renderTabs();
 }
 
@@ -2151,6 +2332,7 @@ function bindChrome() {
   $("tab-btn-content").addEventListener("click", () => setTab("content"));
   $("tab-btn-canvas").addEventListener("click", () => setTab("canvas"));
   $("tab-btn-text").addEventListener("click", () => setTab("text"));
+  $("tab-btn-button").addEventListener("click", () => setTab("button"));
   $("btn-swap").addEventListener("click", () => setSwapped(!model.swapped));
   $("search").addEventListener("input", (event) => {
     model.search = event.target.value.trim();
@@ -2176,6 +2358,8 @@ function bindChrome() {
   $("btn-new").addEventListener("click", openCustomCreator);
   $("btn-trash").addEventListener("click", openTrash);
   $("btn-preview").addEventListener("click", refreshPreview);
+  $("preview-mode-image").addEventListener("click", () => setPreviewMode("image"));
+  $("preview-mode-text").addEventListener("click", () => setPreviewMode("text"));
   $("auto-preview").addEventListener("change", (event) => {
     model.autoPreview = event.target.checked;
     if (model.autoPreview) schedulePreview();

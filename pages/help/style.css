@@ -810,6 +810,40 @@ textarea {
   font-size: 11px;
 }
 
+.preview-modes {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.preview-text {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: 14px 16px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.text-editor {
+  width: 100%;
+  min-height: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+  background: var(--surface);
+  color: var(--text);
+}
+
 @media (width <= 900px) {
   .workspace {
     grid-template-columns: 1fr;

@@ -33,6 +33,9 @@
             <button class="tab" id="tab-btn-text" type="button">
               文字调整
             </button>
+            <button class="tab" id="tab-btn-button" type="button">
+              按钮调整
+            </button>
             <span class="tabs-divider" aria-hidden="true"></span>
             <span class="pane-title" id="list-title">功能清单</span>
             <span class="pane-hint" id="list-stats"></span>
@@ -86,6 +89,10 @@
           <div class="tab-panel is-hidden" id="tab-text">
             <div class="panel" id="text-panel"></div>
           </div>
+
+          <div class="tab-panel is-hidden" id="tab-button">
+            <div class="panel" id="button-panel"></div>
+          </div>
         </aside>
 
         <section class="pane pane-right">
@@ -100,11 +107,20 @@
               <button id="btn-preview" class="btn tiny" type="button">
                 刷新预览
               </button>
+              <div class="preview-modes" id="preview-modes">
+                <button id="preview-mode-image" class="btn tiny is-active" type="button">
+                  图片
+                </button>
+                <button id="preview-mode-text" class="btn tiny" type="button">
+                  文字
+                </button>
+              </div>
             </div>
             <div class="preview-body" id="preview-body">
               <img id="preview-img" alt="帮助图预览" hidden />
+              <pre id="preview-text" class="preview-text" hidden></pre>
               <div class="preview-empty" id="preview-empty">
-                点击「刷新预览」生成帮助图
+                点击「刷新预览」生成预览
               </div>
             </div>
           </div>
