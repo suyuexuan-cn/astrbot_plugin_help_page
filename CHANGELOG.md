@@ -18,7 +18,7 @@
 
 ### 兼容说明
 
-- 旧配置的 `button_for_qq_official=true` 仍会被识别（仅作用于 QQ 官方平台），建议改用 `button_mode`。
+- 旧配置里的 `button_for_qq_official` 不再生效（1.9.1 起移除兼容），请改用 `button_mode`。
 
 ### 升级说明
 
