@@ -9,7 +9,7 @@
 - **本地合成**：帮助图由插件自己用 Pillow 绘制，不依赖 AstrBot 的 HTML 转图服务，也不会发起任何网络请求。
 - **分组标题栏可关**：画布调整页签里关掉「显示分组标题栏」后，所有条目连排成一组，不再渲染分组标题条。
 - **输出方式**：配置项 `output_mode` 只有三种——图片、图片文字、文字。文字版是完整指令列表，方便直接长按复制；发送「帮助 文本」也能临时只看文字。
-- **按钮菜单**：按钮模式按分组分页——先列分组，点进去看该组指令；每页 12 条、每行 3 个，点按钮等于替你发送该指令（通过 AstrBot 官方 `StarTools.create_event()` 重新投回消息管道，权限与唤醒规则照旧）。配置项 `button_mode`（默认关闭）打开后，支持的平台（QQ 官方机器人、Telegram、飞书、钉钉、Discord、Slack、LINE、KOOK、Satori、企业微信、企业微信 AI Bot、WebChat、Mattermost）会无视 `output_mode` 直接发按钮；其它平台按 `output_mode` 回退。QQ 官方目前可用但极不稳定。按钮文字就是「内容调整」里给条目设置的显示名（可改短以适配 QQ 键盘 10 字符上限），点击仍执行真实注册的指令。
+- **按钮菜单**：按钮模式按分组分页——先列分组，点进去看该组指令；每页 12 条、每行 3 个，点按钮等于替你发送该指令（通过 AstrBot 官方 `StarTools.create_event()` 重新投回消息管道，权限与唤醒规则照旧）。配置项 `button_mode`（默认关闭）打开后，**仅 QQ 官方机器人**（`qq_official` / `qq_official_webhook`）会无视 `output_mode` 直接发按钮，目前可用但极不稳定；其它平台暂不支持，按 `output_mode` 输出。按钮文字就是「内容调整」里给条目设置的显示名（可改短以适配 QQ 键盘 10 字符上限），点击仍执行真实注册的指令。
 - **文字直接编辑**：插件页「文字调整」里是一整段可编辑文本（textarea），聊天发的就是它；「从条目重新生成」按当前条目重建，「恢复自动生成」清掉手改内容。名字/副标题/分组/说明/别名/版本行等自动生成选项收在折叠区，只影响自动生成、不覆盖手改文本。
 - **实时预览图片 + 文字**：右栏预览可切「图片 / 文字」，文字预览随编辑实时刷新。
 - **按钮调整**：按钮菜单可调「分页方式」「翻页按钮」「每页条数」「每行按钮」「提示文字」；需要先在插件配置里打开「使用可点击按钮」。
@@ -80,8 +80,8 @@ http://localhost:6185/#/plugin-page/astrbot_plugin_help_page/help
 
 **左栏 · 按钮调整**
 
-- 按钮菜单的设置区，改动在点「保存」后生效；需要先在插件配置里打开「使用可点击按钮（部分平台可用）」，且当前平台在支持名单里。
-- 支持按钮的平台：QQ 官方机器人（目前可用但极不稳定）、Telegram、飞书(Lark)、钉钉、Discord、Slack、LINE、KOOK、Satori、企业微信（含微信客服）、企业微信 AI Bot、WebChat、Mattermost；OneBot v11、微信公众号、微信个人号等按「帮助输出方式」回退。
+- 按钮菜单的设置区，改动在点「保存」后生效；需要先在插件配置里打开「使用可点击按钮（目前仅 QQ 官方机器人）」。
+- 目前只有 QQ 官方机器人（`qq_official` / `qq_official_webhook`）支持，且极不稳定；其它平台暂不支持，按「帮助输出方式」输出。
 - 「分页方式」：按分组（默认，先选分组再翻页）/ 平铺（所有指令一起翻）/ 按首字（数字归 #、英文字母、汉字首字分组）。
 - 「翻页按钮」：上一页/下一页、首页末页+上下页、页码三种样式。
 - 「每页条数」「每行按钮」：QQ 键盘上限 5 行 × 5 键，每页条数会自动压到 每行 × 4（留一行导航）。
@@ -108,7 +108,7 @@ http://localhost:6185/#/plugin-page/astrbot_plugin_help_page/help
 | `show_builtin_commands` | bool | `true` | 把 AstrBot 内置指令纳入帮助，统一归到「AstrBot 内置」分组；会覆盖 `ignored_plugins` 里的 `builtin_commands`，内置 `/help` 本身始终不列出 |
 | `show_version` | bool | `true` | 帮助图标题下方显示版本行（AstrBot 本体版本 + WebUI 版本），插件页「标题区」里还能改字号与颜色 |
 | `output_mode` | string | `image` | 聊天帮助输出形式：`image` 图片、`both` 图片文字、`text` 文字 |
-| `button_mode` | bool | `false` | 使用可点击按钮（部分平台可用）。开启后支持的平台无视 `output_mode` 直接发按钮；QQ 官方机器人目前可用但极不稳定；不支持的平台按 `output_mode` 回退 |
+| `button_mode` | bool | `false` | 使用可点击按钮（目前仅 QQ 官方机器人）。开启后 `qq_official` / `qq_official_webhook` 无视 `output_mode` 直接发按钮，极不稳定；其它平台暂不支持 |
 | `ignored_plugins` | list | `["astrbot_plugin_help_page", "astrbot", "builtin_commands"]` | 插件黑名单，名单内的插件既不扫描也不挖掘；想让某个内置插件出现在帮助里，把它从名单中删掉。注意 `show_builtin_commands` 开启时 `builtin_commands` 会被覆盖 |
 | `font_path` | string | 空 | 帮助图字体文件路径，留空用插件内置的荆南圆体，再回退系统字体 |
 | `image_title` | string | `功能帮助` | 帮助图默认标题，插件页未单独设置时使用 |

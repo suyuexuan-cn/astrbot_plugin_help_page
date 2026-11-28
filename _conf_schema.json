@@ -41,10 +41,10 @@
         "hint": "聊天中发送帮助指令时的输出形式：图片=帮助图；图片文字=图和可复制的文字一起发；文字=只发可复制的纯文本。发送「帮助 文本」可临时只看文本"
     },
     "button_mode": {
-        "description": "使用可点击按钮（部分平台可用）",
+        "description": "使用可点击按钮（目前仅 QQ 官方机器人）",
         "type": "bool",
         "default": false,
-        "hint": "开启后，下述支持的平台会无视「帮助输出方式」，直接发送可点击的指令按钮。支持：QQ 官方机器人（qq_official / qq_official_webhook，目前可用但极不稳定）、Telegram、飞书(Lark)、钉钉、Discord、Slack、LINE、KOOK、Satori、企业微信（含微信客服）、企业微信 AI Bot、WebChat、Mattermost；OneBot v11(aiocqhttp)、微信公众号、微信个人号等不支持，会按「帮助输出方式」回退。关闭（默认）时所有平台都按「帮助输出方式」"
+        "hint": "开启后，QQ 官方机器人（qq_official / qq_official_webhook）无视「帮助输出方式」，直接发送可点击的指令按钮；目前可用但极不稳定。其它平台暂不支持，仍按「帮助输出方式」输出。默认关闭"
     },
     "ignored_plugins": {
         "description": "插件黑名单",

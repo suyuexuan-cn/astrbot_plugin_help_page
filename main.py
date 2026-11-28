@@ -59,23 +59,8 @@ BUTTON_PAGE_SIZE = 12
 BUTTON_PER_ROW = 3
 """按钮模式每行放几个按钮；3 列比 5 列更不容易挤掉标签。"""
 
-_BUTTON_PLATFORMS = frozenset({
-    "qq_official",
-    "qq_official_webhook",
-    "telegram",
-    "lark",
-    "dingtalk",
-    "discord",
-    "slack",
-    "line",
-    "kook",
-    "satori",
-    "wecom",
-    "wecom_ai_bot",
-    "webchat",
-    "mattermost",
-})
-"""支持可移植按钮的平台适配器名（AstrBot 原生 ActionRow/Button 实现）。"""
+_BUTTON_PLATFORMS = frozenset({"qq_official", "qq_official_webhook"})
+"""目前仅 QQ 官方机器人（含 webhook）走可点击按钮，其它平台暂不支持。"""
 
 
 def _button_handler(func):
