@@ -444,6 +444,9 @@ def _normalize_text(raw: Any) -> dict[str, Any]:
     for name in ("show_group_header", "show_description", "show_alias", "show_version"):
         if isinstance(raw.get(name), bool):
             text[name] = raw[name]
+    title = str(raw.get("title") or "").strip()
+    if title:
+        text["title"] = title
     subtitle = str(raw.get("subtitle") or "").strip()
     if subtitle:
         text["subtitle"] = subtitle

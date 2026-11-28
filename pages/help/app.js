@@ -1177,6 +1177,18 @@ function setTextBody(value) {
   schedulePreview();
 }
 
+function setTextTitle(value) {
+  model.state.text = { ...(model.state.text || {}) };
+  const text = String(value || "").trim();
+  if (text) {
+    model.state.text.title = text;
+  } else {
+    delete model.state.text.title;
+  }
+  markDirty();
+  schedulePreview();
+}
+
 /** 「文字调整」页签：直接编辑聊天里要发出的整段文本，随时可按条目重新生成。 */
 function renderTextPanel() {
   const panel = $("text-panel");
@@ -1228,6 +1240,11 @@ function renderTextPanel() {
   auto.append(el("summary", null, "自动生成选项"));
   const autoBody = el("div", "section-body");
   autoBody.append(
+    fieldNode(
+      "名字",
+      textInput((model.state.text && model.state.text.title) || "", "例如：功能帮助", setTextTitle),
+      "自动生成时放在最上面一行；手改文本时不生效",
+    ),
     fieldNode(
       "副标题",
       textInput(

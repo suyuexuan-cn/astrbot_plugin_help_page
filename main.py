@@ -59,6 +59,24 @@ BUTTON_PAGE_SIZE = 12
 BUTTON_PER_ROW = 3
 """按钮模式每行放几个按钮；3 列比 5 列更不容易挤掉标签。"""
 
+_BUTTON_PLATFORMS = frozenset({
+    "qq_official",
+    "qq_official_webhook",
+    "telegram",
+    "lark",
+    "dingtalk",
+    "discord",
+    "slack",
+    "line",
+    "kook",
+    "satori",
+    "wecom",
+    "wecom_ai_bot",
+    "webchat",
+    "mattermost",
+})
+"""支持可移植按钮的平台适配器名（AstrBot 原生 ActionRow/Button 实现）。"""
+
 
 def _button_handler(func):
     """AstrBot 支持按钮回调时才注册处理器；旧版本直接返回原方法。"""
@@ -587,21 +605,22 @@ class HelpPagePlugin(Star):
         return bool(self.config.get("show_builtin_commands", True))
 
     def _output_mode(self, event: AstrMessageEvent | None = None) -> str:
-        """帮助输出方式：image / text / both / button，配置非法时回退 image。
+        """帮助输出方式：image / both / text；按钮由「使用可点击按钮」单独控制。
 
-        开启「QQ 官方机器人直接使用按钮」后，QQ 官方适配器（qq_official /
-        qq_official_webhook）不看输出方式，直接走按钮模式。
+        开关打开且当前平台在支持名单里时走按钮模式；旧配置里的
+        button_for_qq_official 仍按 QQ 官方平台兼容处理。
         """
         mode = str(self.config.get("output_mode") or "image").strip().lower()
-        if mode not in {"image", "text", "both", "button"}:
+        if mode not in {"image", "both", "text"}:
             mode = "image"
-        if mode == "button" and not _BUTTONS_SUPPORTED:
-            return "text"
+        if not _BUTTONS_SUPPORTED or event is None:
+            return mode
+        platform_name = str(event.get_platform_name())
+        if self.config.get("button_mode", False) and platform_name in _BUTTON_PLATFORMS:
+            return "button"
         if (
-            event is not None
-            and _BUTTONS_SUPPORTED
-            and self.config.get("button_for_qq_official", True)
-            and str(event.get_platform_name()).startswith("qq_official")
+            self.config.get("button_for_qq_official", False)
+            and platform_name.startswith("qq_official")
         ):
             return "button"
         return mode
@@ -695,7 +714,7 @@ class HelpPagePlugin(Star):
         body = str(options.get("body") or "")
         if body.strip():
             return body
-        return build_text(
+        text = build_text(
             groups,
             subtitle,
             options.get("show_group_header", True),
@@ -705,6 +724,8 @@ class HelpPagePlugin(Star):
             options.get("show_description", True),
             options.get("show_alias", True),
         )
+        title = str(options.get("title") or "").strip()
+        return f"{title}\n{text}" if title else text
 
     def _button_options(self) -> dict[str, Any]:
         """按钮菜单的页内设置：分组首页、每页条数、每行按钮数、提示文字。"""
