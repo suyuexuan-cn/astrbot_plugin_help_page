@@ -55,19 +55,22 @@ def build_text(
     feature_mark: str = FEATURE_MARK,
     version_text: str = "",
     show_version: bool = True,
+    show_description: bool = True,
+    show_alias: bool = True,
 ) -> str:
-    """生成帮助图的纯文本降级内容。
+    """生成帮助图的纯文本内容。
 
-    排版与帮助图保持一致：关闭分组标题栏时不再打印【分组名】，
-    非指令条目去掉开头的斜杠并追加标注（逐条设置，没设过用 feature_mark）。
+    排版由插件页「文字调整」页签控制：分组标题、说明、别名、版本行都可以单独关掉。
 
     Args:
         groups: build_groups() 的输出。
-        subtitle: 与帮助图一致的副标题。
+        subtitle: 副标题，插件页设置过就用手填的。
         show_group_header: 是否打印分组标题行。
         feature_mark: 条目没单独设过标注时使用的默认标注。
-        version_text: 与帮助图一致的版本行文字，空串表示不打印。
-        show_version: 是否打印版本行，与帮助图的开关保持一致。
+        version_text: 版本行文字，空串表示不打印。
+        show_version: 是否打印版本行。
+        show_description: 是否打印条目说明。
+        show_alias: 是否在标题行追加别名。
 
     Returns:
         可直接发送的纯文本帮助内容。
@@ -81,8 +84,8 @@ def build_text(
         if name:
             lines.append(f"【{name}】")
         for entry in entries:
-            lines.append(_text_entry_head(entry, feature_mark))
-            if entry["description"]:
+            lines.append(_text_entry_head(entry, feature_mark, show_alias))
+            if show_description and entry["description"]:
                 lines.append(f"  {entry['description']}")
     return "\n".join(lines)
 
@@ -98,9 +101,13 @@ def _text_blocks(
     return [("", merged)] if merged else []
 
 
-def _text_entry_head(entry: dict[str, Any], feature_mark: str = FEATURE_MARK) -> str:
+def _text_entry_head(
+    entry: dict[str, Any],
+    feature_mark: str = FEATURE_MARK,
+    show_alias: bool = True,
+) -> str:
     """渲染单条条目的标题行：指令带斜杠，标注（逐条设置）追加在末尾。"""
-    aliases = " ".join(f"[{alias}]" for alias in entry["aliases"])
+    aliases = " ".join(f"[{alias}]" for alias in entry["aliases"]) if show_alias else ""
     head = str(entry["command"]) if is_feature(entry) else f"/{entry['command']}"
     mark = entry_mark(entry, feature_mark)
     if mark:

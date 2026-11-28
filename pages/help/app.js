@@ -197,6 +197,7 @@ const model = {
     overrides: {},
     custom: [],
     appearance: {},
+    text: {},
     groups: {},
     order: [],
     ui: {},
@@ -237,6 +238,7 @@ function applyState(raw) {
       source.appearance && typeof source.appearance === "object"
         ? source.appearance
         : {},
+    text: source.text && typeof source.text === "object" ? source.text : {},
     groups:
       source.groups && typeof source.groups === "object" ? source.groups : {},
     order: Array.isArray(source.order) ? source.order.slice() : [],
@@ -248,7 +250,9 @@ function applyState(raw) {
         ? source.mine_meta
         : {},
   };
-  model.tab = ui.tab === "canvas" ? "canvas" : "content";
+  model.tab = ["content", "text", "canvas"].includes(ui.tab)
+    ? ui.tab
+    : "content";
   model.swapped = ui.swapped === true;
 }
 
@@ -486,6 +490,7 @@ function collectState() {
     overrides: model.state.overrides,
     custom: model.state.custom,
     appearance: model.state.appearance,
+    text: model.state.text,
     groups,
     order: entries.map((entry) => entry.key),
     ui: { tab: model.tab, swapped: model.swapped },
@@ -1093,6 +1098,93 @@ function renderCanvasHead() {
   }
 }
 
+/* ------------------------------------------------------------------ 文字调整 */
+
+const TEXT_DEFAULTS = {
+  show_group_header: true,
+  show_description: true,
+  show_alias: true,
+  show_version: true,
+};
+
+/** 文本选项当前生效值：用户改过的优先，否则用默认（全部显示）。 */
+function textValue(name) {
+  const stored = model.state.text ? model.state.text[name] : undefined;
+  return typeof stored === "boolean" ? stored : TEXT_DEFAULTS[name];
+}
+
+/** 写回文本选项；与默认值相同时删掉，让配置保持最小。 */
+function setTextValue(name, value) {
+  model.state.text = { ...(model.state.text || {}) };
+  if (value === TEXT_DEFAULTS[name]) {
+    delete model.state.text[name];
+  } else {
+    model.state.text[name] = value;
+  }
+  markDirty();
+  schedulePreview();
+}
+
+function setTextSubtitle(value) {
+  model.state.text = { ...(model.state.text || {}) };
+  const text = String(value || "").trim();
+  if (text) {
+    model.state.text.subtitle = text;
+  } else {
+    delete model.state.text.subtitle;
+  }
+  markDirty();
+  schedulePreview();
+}
+
+/** 「文字调整」页签：控制纯文本输出的显示项（与画布调整互不影响）。 */
+function renderTextPanel() {
+  const panel = $("text-panel");
+  panel.replaceChildren();
+
+  const node = el("details", "section");
+  node.open = true;
+  node.append(el("summary", null, "纯文本输出"));
+  const body = el("div", "section-body");
+  body.append(
+    fieldNode(
+      "副标题",
+      textInput(
+        (model.state.text && model.state.text.subtitle) || "",
+        "留空则显示自动统计的条数",
+        setTextSubtitle,
+      ),
+      "文本输出第一行；图片副标题仍在「画布调整」里改",
+    ),
+    fieldNode(
+      "显示分组标题",
+      checkbox(textValue("show_group_header"), (checked) =>
+        setTextValue("show_group_header", checked),
+      ),
+    ),
+    fieldNode(
+      "显示指令说明",
+      checkbox(textValue("show_description"), (checked) =>
+        setTextValue("show_description", checked),
+      ),
+    ),
+    fieldNode(
+      "显示别名",
+      checkbox(textValue("show_alias"), (checked) =>
+        setTextValue("show_alias", checked),
+      ),
+    ),
+    fieldNode(
+      "显示版本行",
+      checkbox(textValue("show_version"), (checked) =>
+        setTextValue("show_version", checked),
+      ),
+    ),
+  );
+  node.append(body);
+  panel.append(node);
+}
+
 function buildInfoSection() {
   const node = el("details", "section");
   node.open = false;
@@ -1204,14 +1296,13 @@ function setSwapped(swapped) {
 
 /** 同步左栏页签与左右互换状态；两者都会随配置一起保存。 */
 function renderTabs() {
-  const canvasActive = model.tab === "canvas";
-  $("tab-btn-content").classList.toggle("is-active", !canvasActive);
-  $("tab-btn-canvas").classList.toggle("is-active", canvasActive);
-  $("tab-content").classList.toggle("is-hidden", canvasActive);
-  $("tab-canvas").classList.toggle("is-hidden", !canvasActive);
+  for (const tab of ["content", "text", "canvas"]) {
+    $(`tab-btn-${tab}`).classList.toggle("is-active", model.tab === tab);
+    $(`tab-${tab}`).classList.toggle("is-hidden", model.tab !== tab);
+  }
   // 清单标题与组数挤在页签行里，只有「内容调整」页签用得到
-  $("list-title").classList.toggle("is-hidden", canvasActive);
-  $("list-stats").classList.toggle("is-hidden", canvasActive);
+  $("list-title").classList.toggle("is-hidden", model.tab !== "content");
+  $("list-stats").classList.toggle("is-hidden", model.tab !== "content");
   $("workspace").classList.toggle("swapped", model.swapped);
 }
 
@@ -2036,6 +2127,7 @@ function renderAll() {
   renderList();
   renderPanel();
   renderCanvasHead();
+  renderTextPanel();
   renderTabs();
 }
 
@@ -2058,6 +2150,7 @@ function hideToast() {
 function bindChrome() {
   $("tab-btn-content").addEventListener("click", () => setTab("content"));
   $("tab-btn-canvas").addEventListener("click", () => setTab("canvas"));
+  $("tab-btn-text").addEventListener("click", () => setTab("text"));
   $("btn-swap").addEventListener("click", () => setSwapped(!model.swapped));
   $("search").addEventListener("input", (event) => {
     model.search = event.target.value.trim();

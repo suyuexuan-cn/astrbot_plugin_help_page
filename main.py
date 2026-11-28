@@ -257,19 +257,27 @@ class HelpPagePlugin(Star):
         theme = await self._with_version(
             self.store.appearance(self._appearance_defaults())
         )
+        text_options = self.store.state.get("text") or {}
         text_output = build_text(
             groups,
-            subtitle,
-            theme.show_group_header,
+            str(text_options.get("subtitle") or "").strip() or subtitle,
+            text_options.get("show_group_header", True),
             theme.feature_mark,
             theme.version_text,
-            theme.show_version,
+            text_options.get("show_version", True),
+            text_options.get("show_description", True),
+            text_options.get("show_alias", True),
         )
 
-        if mode != "image":
-            yield event.plain_result(text_output)
         if mode == "text":
+            yield event.plain_result(text_output)
             return
+        if mode == "both":
+            # 文本先直发：两次 yield 会被其它插件的 stop_event 截断，图片就发不出去
+            try:
+                await event.send(event.plain_result(text_output))
+            except Exception as e:  # noqa: BLE001 - 文本发送失败不应阻断帮助图
+                self.logger.warning(f"帮助文本发送失败: {e}")
 
         try:
             path = await render_help_png(
