@@ -41,6 +41,9 @@ PLUGIN_NAME = "astrbot_plugin_help_page"
 CACHE_KEEP = 20
 """帮助图缓存目录保留的文件数量。"""
 
+_TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
+"""「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
+
 BUILTIN_HELP_MODULE = "astrbot.builtin_stars.builtin_commands.main"
 """AstrBot 自带 `/help` 所在的模块路径（内置插件 builtin_commands）。"""
 
@@ -227,23 +230,47 @@ class HelpPagePlugin(Star):
 
     @filter.command("帮助", alias={"help", "菜单"}, priority=1)
     async def help_command(self, event: AstrMessageEvent, query: str = ""):
-        """查看插件功能帮助，发送「帮助 关键词」可按插件名或指令筛选。"""
+        """查看插件功能帮助，发送「帮助 关键词」可按插件名或指令筛选。
+
+        输出形式由配置项 `output_mode` 决定：图片、纯文本或两者都发；
+        发送「帮助 文本」可临时只看纯文本，方便直接复制指令。
+        """
         event.stop_event()
+
+        query = query.strip()
+        mode = self._output_mode()
+        if query.lower() in _TEXT_ONLY_TRIGGERS:
+            query = ""
+            mode = "text"
 
         entries = await self._collect_entries(self.store.state, query, event)
         if not entries:
             yield event.plain_result(
-                f"没有找到与「{query.strip()}」相关的帮助。"
-                if query.strip()
+                f"没有找到与「{query}」相关的帮助。"
+                if query
                 else "当前没有可用的帮助条目。"
             )
             return
 
         groups = build_groups(entries, self.store.state)
-        subtitle = build_subtitle(query.strip(), len(entries))
+        subtitle = build_subtitle(query, len(entries))
         theme = await self._with_version(
             self.store.appearance(self._appearance_defaults())
         )
+        text_output = build_text(
+            groups,
+            subtitle,
+            theme.show_group_header,
+            theme.feature_mark,
+            theme.version_text,
+            theme.show_version,
+        )
+
+        if mode != "image":
+            yield event.plain_result(text_output)
+        if mode == "text":
+            return
+
         try:
             path = await render_help_png(
                 groups,
@@ -253,16 +280,8 @@ class HelpPagePlugin(Star):
             )
         except Exception as e:  # noqa: BLE001 - 合成可能因字体/参数异常失败，统一降级为文本
             self.logger.warning(f"帮助图合成失败，改用文本输出: {e}")
-            yield event.plain_result(
-                build_text(
-                    groups,
-                    subtitle,
-                    theme.show_group_header,
-                    theme.feature_mark,
-                    theme.version_text,
-                    theme.show_version,
-                )
-            )
+            if mode != "both":
+                yield event.plain_result(text_output)
             return
         yield event.image_result(str(path))
 
@@ -482,6 +501,11 @@ class HelpPagePlugin(Star):
         否则现网配置里默认就带着它，内置指令永远进不了帮助。
         """
         return bool(self.config.get("show_builtin_commands", True))
+
+    def _output_mode(self) -> str:
+        """帮助输出方式：image / text / both，配置非法时回退 image。"""
+        mode = str(self.config.get("output_mode") or "image").strip().lower()
+        return mode if mode in {"image", "text", "both"} else "image"
 
     def _appearance_defaults(self) -> dict[str, Any]:
         """插件配置项提供的兜底外观，插件页未覆盖时生效。"""

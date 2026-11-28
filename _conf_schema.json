@@ -32,6 +32,14 @@
         "default": true,
         "hint": "在标题下方显示 AstrBot 本体版本与 WebUI 版本；读不到 WebUI 版本时只显示本体版本"
     },
+    "output_mode": {
+        "description": "帮助输出方式",
+        "type": "string",
+        "options": ["image", "text", "both"],
+        "labels": ["图片", "纯文本（可复制）", "图片+文本"],
+        "default": "image",
+        "hint": "聊天中发送帮助指令时的输出形式：图片输出帮助图；纯文本输出可直接复制的指令列表；图片+文本两者都发。发送「帮助 文本」可临时只看文本"
+    },
     "ignored_plugins": {
         "description": "插件黑名单",
         "type": "list",
