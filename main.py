@@ -615,12 +615,9 @@ class HelpPagePlugin(Star):
             mode = "image"
         if not _BUTTONS_SUPPORTED or event is None:
             return mode
-        platform_name = str(event.get_platform_name())
-        if self.config.get("button_mode", False) and platform_name in _BUTTON_PLATFORMS:
-            return "button"
         if (
-            self.config.get("button_for_qq_official", False)
-            and platform_name.startswith("qq_official")
+            self.config.get("button_mode", False)
+            and str(event.get_platform_name()) in _BUTTON_PLATFORMS
         ):
             return "button"
         return mode
