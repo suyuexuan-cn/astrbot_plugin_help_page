@@ -6,7 +6,7 @@ from typing import Any
 
 from ..base import HelpContext, HelpOutput
 from ..parts import ChainPart, Part, TextPart
-from .build import PLATFORMS, build_chain
+from .build import PLATFORMS, build_chain, describe_chain
 
 
 def _platform_name(event: Any) -> str:
@@ -62,9 +62,14 @@ class ButtonOutput(HelpOutput):
         return [ChainPart(chain)]
 
     async def preview(self, ctx: HelpContext) -> dict[str, Any]:
-        """按钮没有图片预览，返回说明。"""
-        rows = chain_for(ctx) or []
-        return {"text": f"按钮预览：{len(rows)} 个消息段（仅实际发送时可见）"}
+        """把 build_chain() 的结果序列化给插件页画键盘。"""
+        chain = chain_for(ctx)
+        described = describe_chain(chain)
+        return {
+            "text": described["text"] or f"共 {len(ctx.entries)} 条指令",
+            "auto_text": described["text"],
+            "button": described,
+        }
 
 
 OUTPUT = ButtonOutput()

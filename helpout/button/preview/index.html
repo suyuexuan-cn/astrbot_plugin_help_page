@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        background: #f4f6f9;
+        font: 13px/1.5 "Microsoft YaHei", system-ui, sans-serif;
+        overflow-y: auto;
+      }
+
+      .head {
+        padding: 12px 14px 0;
+        color: #6b7787;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+
+      .rows {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px 14px;
+      }
+
+      .row {
+        display: flex;
+        gap: 6px;
+      }
+
+      .btn {
+        flex: 1;
+        padding: 7px 6px;
+        text-align: center;
+        font-size: 12px;
+        border: 1px solid #dde3ec;
+        border-radius: 6px;
+        background: #fff;
+        color: #1d2530;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .btn.primary {
+        background: #e6eefc;
+        border-color: transparent;
+        color: #2f6fdd;
+      }
+
+      .btn.nav {
+        flex: 0 0 auto;
+        padding: 7px 12px;
+        color: #6b7787;
+      }
+
+      .foot {
+        padding: 0 14px 14px;
+        color: #6b7787;
+        font-size: 11px;
+      }
+
+      .hint {
+        padding: 24px;
+        color: #6b7787;
+        text-align: center;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hint" id="hint">正在等待配置…</div>
+    <div class="head" id="head" hidden></div>
+    <div class="rows" id="rows" hidden></div>
+    <div class="foot" id="foot" hidden></div>
+    <script>
+      var hint = document.getElementById("hint");
+      var head = document.getElementById("head");
+      var rows = document.getElementById("rows");
+      var foot = document.getElementById("foot");
+
+      HelpPreview.onData(function (data) {
+        var button = data.button || {};
+        var list = button.rows || [];
+
+        rows.replaceChildren();
+        if (!list.length) {
+          hint.textContent = "当前配置生成不出按钮（检查「参与发送」与「启用」开关）";
+          hint.hidden = false;
+          head.hidden = rows.hidden = foot.hidden = true;
+          return;
+        }
+
+        head.textContent = button.text || "";
+        head.hidden = !button.text;
+
+        var total = 0;
+        list.forEach(function (row) {
+          var line = document.createElement("div");
+          line.className = "row";
+          row.forEach(function (item) {
+            var node = document.createElement("span");
+            node.className = "btn";
+            if (item.style === "primary") node.classList.add("primary");
+            if (item.data && item.data.g) node.classList.add("nav");
+            node.textContent = item.label || "（空）";
+            line.appendChild(node);
+            total += 1;
+          });
+          rows.appendChild(line);
+        });
+
+        hint.hidden = true;
+        rows.hidden = false;
+        foot.textContent = list.length + " 行 · " + total + " 个按钮";
+        foot.hidden = false;
+      });
+    </script>
+  </body>
+</html>

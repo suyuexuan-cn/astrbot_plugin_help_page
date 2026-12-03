@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 12px;
+        background: #f4f6f9;
+        font: 13px/1.5 "Microsoft YaHei", system-ui, sans-serif;
+      }
+
+      img {
+        max-width: 100%;
+        border: 1px solid #dde3ec;
+        border-radius: 8px;
+        background: #fff;
+      }
+
+      .hint {
+        color: #6b7787;
+        padding: 24px;
+        text-align: center;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="hint" id="hint">正在等待配置…</div>
+    <img id="shot" alt="帮助图预览" hidden />
+    <script>
+      var shot = document.getElementById("shot");
+      var hint = document.getElementById("hint");
+
+      HelpPreview.onData(function (data) {
+        if (data.image) {
+          shot.src = data.image;
+          shot.hidden = false;
+          hint.hidden = true;
+        } else {
+          hint.textContent = "这个配置暂时生成不出图片";
+          hint.hidden = false;
+          shot.hidden = true;
+        }
+      });
+    </script>
+  </body>
+</html>

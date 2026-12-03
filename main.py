@@ -46,13 +46,18 @@ from .helpout import (
 from .helpout.sender import dispatch
 from .helpout.service import (
     all_schemas,
+    read_preview_html,
     save_settings,
     schema_payload,
     serve_page,
+    serve_preview,
     serve_shared,
 )
 
 PLUGIN_NAME = "astrbot_plugin_help_page"
+
+BUILTIN_PREVIEW_KEYS = ("image", "text")
+"""没指定模块时，预览默认取哪几个内置模块。"""
 
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
@@ -161,6 +166,18 @@ class HelpPagePlugin(Star):
             self.api_output_page,
             ["GET"],
             "托管输出模块自带的页面与静态资源",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/output/preview-html",
+            self.api_output_preview_html,
+            ["POST"],
+            "取回模块预览页的 HTML 文本",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/output/preview/<path:asset>",
+            self.api_output_preview,
+            ["GET"],
+            "托管输出模块自带的预览页",
         )
 
     def _apply_command_names(self, names: list) -> None:
@@ -407,8 +424,13 @@ class HelpPagePlugin(Star):
         image = ""
         text = ""
         auto_text = ""
-        # 预览覆盖全部内置可预览模块：用户在页面里勾选哪种，右侧立刻能看到对应效果
-        preview_keys = [k for k in ("image", "text") if k in self.outputs]
+        extra: dict[str, Any] = {}
+        # 页面在哪个模块就预览谁；没指定时才回落到内置的图片与文本
+        wanted = str((payload or {}).get("output") or "").strip()
+        if wanted in self.outputs:
+            preview_keys = [wanted]
+        else:
+            preview_keys = [k for k in BUILTIN_PREVIEW_KEYS if k in self.outputs]
         for key in preview_keys:
             output = self.outputs.get(key)
             if output is None:
@@ -428,8 +450,13 @@ class HelpPagePlugin(Star):
                 text = str(data["text"])
             if data.get("auto_text") and not auto_text:
                 auto_text = str(data["auto_text"])
+            # 模块自定义字段（如 button）原样带给它自己的预览页
+            for name, value in data.items():
+                if name in {"image_bytes", "text", "auto_text"}:
+                    continue
+                extra.setdefault(name, value)
 
-        if not image and not text:
+        if not image and not text and not extra:
             return error_response("预览生成失败：所有输出模块都未返回内容", status_code=500)
 
         return json_response(
@@ -441,6 +468,7 @@ class HelpPagePlugin(Star):
                 "subtitle": ctx.subtitle,
                 "text": text,
                 "auto_text": auto_text or text,
+                **extra,
             }
         )
 
@@ -636,6 +664,33 @@ class HelpPagePlugin(Star):
         if output is None:
             return error_response("没有这个输出模块", status_code=404)
         return await serve_page(output, rest)
+
+    async def api_output_preview_html(self):
+        """返回某个模块预览页的 HTML 文本。
+
+        浏览器直接打开扩展接口会缺鉴权头，所以由插件页用桥接调用取回 HTML，
+        再写进 iframe 的 srcdoc。返回空字符串表示该模块没有自带预览页。
+        """
+        payload = await request.json(default={})
+        key = str((payload or {}).get("key") or "").strip()
+        output = self.outputs.get(key)
+        if output is None:
+            return error_response("没有这个输出模块", status_code=404)
+        return json_response({"html": read_preview_html(output)})
+
+    async def api_output_preview(self, asset: str = ""):
+        """托管输出模块自带的预览页。
+
+        路径形如 `<key>/<文件>`；模块没写 preview/ 目录时返回 404，
+        插件页会回落到通用的图片或文字预览。
+        """
+        parts = (asset or "").split("/", 1)
+        key = parts[0]
+        rest = parts[1] if len(parts) > 1 else "index.html"
+        output = self.outputs.get(key)
+        if output is None:
+            return error_response("没有这个输出模块", status_code=404)
+        return await serve_preview(output, rest)
 
     # ------------------------------------------------------------------ 内部工具
 

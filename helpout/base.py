@@ -100,12 +100,38 @@ class HelpOutput:
         page = root / "page"
         return page if (page / "index.html").is_file() else None
 
+    @property
+    def preview_page_dir(self) -> Path | None:
+        """模块自带的预览页目录（helpout/<key>/preview）。"""
+        root = self.module_dir
+        if root is None:
+            return None
+        page = root / "preview"
+        return page if (page / "index.html").is_file() else None
+
     def page_url(self) -> str:
         """给插件页用的跳转地址；没有页面时返回空串。"""
         if self.page_dir is None:
             return ""
         return (
             f"/api/plugins/extensions/{PLUGIN_NAME}/output/page/{self.key}/index.html"
+        )
+
+    def preview_url(self) -> str:
+        """模块自带预览页的地址；没写预览页时返回空串。
+
+        地址带 mtime 作为版本戳：改了预览页后浏览器不会继续用旧缓存。
+        """
+        page_dir = self.preview_page_dir
+        if page_dir is None:
+            return ""
+        try:
+            stamp = int((page_dir / "index.html").stat().st_mtime)
+        except OSError:
+            stamp = 0
+        return (
+            f"/api/plugins/extensions/{PLUGIN_NAME}/output/preview/{self.key}"
+            f"/index.html?v={stamp}"
         )
 
     async def preview(self, ctx: HelpContext) -> dict[str, Any]:

@@ -133,6 +133,7 @@ def describe(outputs: dict[str, HelpOutput]) -> list[dict[str, Any]]:
             "description": item.description,
             "builtin": bool(item.builtin),
             "page": item.page_url(),
+            "preview": item.preview_url(),
         }
         for item in outputs.values()
     ]

@@ -1,7 +1,6 @@
 # helpout：帮助输出模块开发指南
 
-这个目录下的**每个子文件夹就是一种帮助输出方式**。放进去 → 重载插件 → 立刻出现在
-插件页的「帮助输出方式」下拉里；删掉文件夹 → 它就从下拉里消失。主插件不需要任何改动。
+这个目录下的**每个子文件夹就是一种帮助输出方式**。放进去 → 重载插件 → 立刻出现在插件页左侧导航里；删掉文件夹 → 它就从导航里消失。主插件不需要任何改动。
 
 主插件只负责三件事：**收集条目**、**挑输出模块**、**发送结果**。
 输出模块只负责**生成内容**，不接触 `event`、不调平台接口，所以不会因为发错接口导致消息发不出去。
@@ -10,11 +9,14 @@
 
 ```text
 helpout/
-└─ markdown/                 # ← 你的模块，名字随意（会成为 key）
-   ├─ __init__.py            # 必须：定义 HelpOutput 子类
-   ├─ config.json            # 可选：声明设置项，主插件自动渲染
-   └─ page/index.html        # 可选：给用户用的页面
+└─ markdown/                 # ← 你的模块，文件夹名就是默认 key
+   ├─ __init__.py            # 必须：定义 HelpOutput 子类或 OUTPUT 实例
+   ├─ config.json            # 可选：声明设置项，主插件自动渲染表单
+   ├─ page/index.html        # 可选：给用户用的独立设置页
+   └─ preview/index.html     # 可选：插件页右侧的专属预览界面
 ```
+
+只有 `__init__.py` 是必须的。没有 `config.json` 就没有设置项；没有 `preview/` 就用主插件的通用预览。
 
 ## 1. 写 `__init__.py`
 
@@ -25,7 +27,7 @@ from ..parts import Part, TextPart
 
 class MarkdownOutput(HelpOutput):
     key = "markdown"            # 留空则用文件夹名
-    label = "Markdown 表格"      # 下拉里显示的名字
+    label = "Markdown 表格"      # 导航里显示的名字
     description = "输出 Markdown 表格"
 
     async def send(self, ctx: HelpContext) -> list[Part]:
@@ -34,9 +36,15 @@ class MarkdownOutput(HelpOutput):
             lines.append(f"| {entry['command']} | {entry['description']} |")
         return [TextPart("\n".join(lines))]
 
+    def available(self, ctx: HelpContext) -> bool:
+        """可选：当前环境能不能用。返回 False 时主插件会跳过这个模块。"""
+        return True
 
-OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例化
+
+OUTPUT = MarkdownOutput()       # 也可以只写类，主插件会实例化
 ```
+
+主插件按文件夹名排序发现模块，内置的三个（`image` / `text` / `button`）固定排在最前。
 
 ## 2. 你能拿到的数据（`HelpContext`）
 
@@ -46,11 +54,12 @@ OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例�
 | `groups` | `list[dict]` | 分组折叠结构：`{name, description, entries}` |
 | `subtitle` | `str` | 自动副标题，如「共 22 条指令」 |
 | `query` | `str` | 聊天里带的筛选词 |
-| `state` | `dict` | 整份页面配置（`appearance` / `text` / `button`） |
+| `state` | `dict` | 整份页面配置快照（`appearance` / `output` / `ui` 等） |
 | `settings` | `dict` | **你自己 config.json 的值** |
-| `theme` | `Theme` | 已注入版本行的主题对象（图片类可用） |
-| `version_text` | `str` | 版本行文字 |
-| `event` | `AstrMessageEvent \| None` | 当前消息事件；预览时为 `None` |
+| `output_key` | `str` | 本次调用传入的 key |
+| `theme` | `Theme` | 主题对象（图片类输出用） |
+| `version_text` | `str` | 版本行文字，如 `AstrBot v4.30.3` |
+| `event` | `AstrMessageEvent \| None` | 当前消息事件；**预览时为 `None`** |
 
 条目（`entries` 的每一项）：
 
@@ -65,9 +74,15 @@ OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例�
 | `kind` | `command` 真指令 / `feature` 非指令功能 |
 | `mark` | 逐条标注文字 |
 | `plugin` | 来源插件名 |
-| `builtin` | 是否 AstrBot 内置 |
 | `real` | 真实注册的指令名（点击执行要用它） |
 | `source` | `auto` 扫描来的 / `custom` 用户手动加的 |
+
+辅助方法：
+
+```python
+ctx.setting("width", 100)        # 读自己 config.json 的值，带默认值
+ctx.option("ui", "tab", "")      # 读整份页面配置里其它分区
+```
 
 ## 3. 你能交回什么（`Part`）
 
@@ -84,7 +99,7 @@ OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例�
 
 ## 4. `config.json`：声明设置项
 
-主插件会自动把它渲染成表单（在插件页里），并提供读写接口，**你不用写后端**。
+主插件会自动渲染成表单，并提供读写接口，**不用写后端**。
 
 ```json
 {
@@ -95,18 +110,32 @@ OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例�
      "options": [{"value": "all", "label": "指令+说明"}, {"value": "cmd", "label": "仅指令"}]},
     {"name": "width", "type": "int", "label": "宽度", "default": 0, "min": 0, "max": 200},
     {"name": "note", "type": "string", "label": "附言", "default": ""},
-    {"name": "pretty", "type": "bool", "label": "美化边框", "default": true}
+    {"name": "pretty", "type": "bool", "label": "美化边框", "default": true, "group": "外观"}
   ]
 }
 ```
 
 支持的类型：`string` / `text`（多行）/ `int` / `float` / `bool` / `select` / `multi` / `color` / `range`。
-可选键：`label` `default` `hint` `min` `max` `step` `options` `placeholder`。
+
+可选键：`label` `default` `hint` `min` `max` `step` `options` `placeholder` `group`。
+
+`group` 用于分组折叠，同名字段会收进同一个分区。
 
 值存放在 `data/plugin_data/astrbot_plugin_help_page/outputs/<key>.json`，
 在 `send()` 里用 `ctx.settings["字段名"]` 或 `ctx.setting("字段名", 默认值)` 读取。
 
-## 5. `page/index.html`：给用户用的页面
+模块带配色方案时，可在 JSON 顶层追加（可选）：
+
+```json
+{
+  "palettes": [{"key": "sky", "name": "晴空", "colors": {"bg_top": "#e8f1ff"}}],
+  "default_palette": "sky"
+}
+```
+
+插件页会把它们渲染成可点选的色卡，选中值写在设置的 `palette` 字段里。
+
+## 5. `page/index.html`：给用户用的独立页面
 
 主插件会托管它，地址是
 `/api/plugins/extensions/astrbot_plugin_help_page/output/page/<key>/index.html`，
@@ -154,11 +183,12 @@ OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例�
 
 | 接口 | 说明 |
 | --- | --- |
-| `POST api output/config {key}` | 读设置：返回 `{schema, values}` |
-| `POST api output/config {key, values}` | 写设置 |
-| `POST api preview {state}` | 生成预览，返回 `{image, text, auto_text, count, groups}` |
+| `apiGet("outputs")` | 列出所有已注册输出 |
+| `apiPost("output/config", {key})` | 读设置：返回 `{schema, values}` |
+| `apiPost("output/config", {key, values})` | 写设置 |
+| `apiPost("preview", {state})` | 生成预览，返回 `{image, text, auto_text, count, groups, subtitle, bytes}` |
 
-（实际调用是 `bridge.apiPost("output/config", {...})`，前缀由 AstrBot 自动补。）
+（实际调用是 `bridge.apiPost("output/config", {...})`，`/api/plugins/extensions/astrbot_plugin_help_page/` 前缀由 AstrBot 自动补。）
 
 ## 6. 可选：实现 `preview()`
 
@@ -167,11 +197,64 @@ async def preview(self, ctx: HelpContext) -> dict:
     return {"text": "预览用的内容"}
 ```
 
-返回的 `text` / `image_bytes` 会并入主插件 `/preview` 的响应，页面里就能直接显示。
+返回字典里的字段会**原样并入**主插件 `/preview` 的响应：
 
-## 7. 注意
+- `image_bytes` → 主插件转成 `image`（data URL）
+- `text` / `auto_text` → 直接给出
+- 其它自定义键 → 原样带给你的预览页
+
+注意：主插件只会主动调用**内置的 `image` 与 `text`** 模块的 `preview()`。
+你自己的模块要在预览页里看到数据，需要让 `preview()` 返回的内容被插件页取到——
+当前实现通过 `preview/index.html` + `HelpPreview` 接收，数据来自同一次 `/preview` 调用。
+
+## 7. 可选：自带预览页
+
+默认情况下，插件页右侧显示主插件的通用预览（有图显示图、有文本显示文本）。
+想让自己的输出有专属预览（按钮排版、图表、任意 HTML），在模块目录下建：
+
+```
+helpout/<key>/preview/index.html
+```
+
+**主插件会自动注入 `window.HelpPreview`**，你只管画界面，不用处理 postMessage 协议：
+
+```html
+<script>
+  HelpPreview.onData(function (data) {
+    // data 就是 preview() 返回的完整字段
+    // 例如图片：data.image（data URL）
+    // 例如文本：data.text
+  });
+</script>
+```
+
+就这一句话。参考内置实现：
+
+| 模块 | 文件 | 行数 |
+| --- | --- | --- |
+| 图片 | `helpout/image/preview/index.html` | 59 |
+| 文字 | `helpout/text/preview/index.html` | 57 |
+| 按钮 | `helpout/button/preview/index.html` | 129 |
+
+### 约束
+
+- 预览页通过 `srcdoc` 注入，**不能** `import` 外部脚本或用 `<link>` 引外部样式，脚本和样式都要内联
+- `HelpPreview.onData` 可以注册多次，也可以晚注册（会自动补发最新数据）
+- 预览页**没有任何请求能力**，需要的数据请在 `preview()` 里返回
+
+### 不写预览页会怎样
+
+| `preview()` 返回 | 插件页显示 |
+| --- | --- |
+| `image_bytes` | 渲染图片 |
+| `text` | 显示文本 |
+| 只有自定义字段 | 提示「这个输出返回了自定义数据（xxx），可以写 preview/index.html」 |
+| 什么都不返回 | 通用空状态 |
+
+## 8. 注意
 
 - 模块代码会被**直接 import 执行**，等同于装插件即执行代码；只放你信任的内容。
-- 模块里抛异常不会拖垮插件：主插件会捕获并在日志里记 `输出模块 <key> 执行失败`。
+- 模块里抛异常不会拖垮插件：主插件捕获后记日志 `输出模块 <key> 执行失败`，并跳过这个模块。
 - `key` 重复时后加载的会被忽略，日志里有警告。
-- 预览场景 `ctx.event` 为 `None`，需要事件信息的代码要做空值判断。
+- 预览场景 `ctx.event` 为 `None`，需要事件信息的代码要做空值判断（例如判断平台是否支持按钮）。
+- 同一个模块可以同时用于发送和预览：发送走 `send()`，预览走 `preview()`，互不影响。

@@ -267,3 +267,39 @@ def _group_chain(
         else f"{header} · 选择分组"
     )
     return [Plain(f"{header}\n{opts['hint']}"), *rows]
+
+
+def describe_chain(chain: list[Any] | None) -> dict[str, Any]:
+    """把 build_chain() 的结果转成可序列化的结构，供插件页画键盘预览。
+
+    返回 {"text": 头部文字, "rows": [[{label, style, data}, ...], ...]}。
+    ActionRow 的按钮在旧版 AstrBot 里可能取不到 label，这里统一用 getattr 兜底。
+    """
+    if not chain:
+        return {"text": "", "rows": []}
+
+    text = ""
+    rows: list[list[dict[str, Any]]] = []
+    for item in chain:
+        buttons = getattr(item, "buttons", None)
+        if buttons is None:
+            # Plain 之类的文本段：取它的 text 作为头部说明
+            content = getattr(item, "text", None)
+            if content and not text:
+                text = str(content)
+            continue
+        row: list[dict[str, Any]] = []
+        for btn in buttons:
+            action = getattr(btn, "action", None)
+            data = getattr(action, "data", None)
+            style = getattr(btn, "style", None)
+            row.append(
+                {
+                    "label": str(getattr(btn, "label", "") or ""),
+                    "style": str(getattr(style, "value", style) or "default"),
+                    "data": dict(data) if isinstance(data, dict) else {},
+                }
+            )
+        if row:
+            rows.append(row)
+    return {"text": text, "rows": rows}

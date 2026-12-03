@@ -243,6 +243,7 @@ const model = {
   previewMode: "image",
   previewImage: "",
   previewText: "",
+  previewExtra: null,
   autoText: "",
   previewError: "",
 };
@@ -1522,6 +1523,9 @@ function setTab(tab) {
   if (model.tab === tab) return;
   model.tab = tab;
   renderTabs();
+  // 预览跟随当前模块：切到图片看图、切到文字看文本
+  renderPreviewLabel();
+  renderPreview();
   markDirty();
 }
 
@@ -1541,55 +1545,64 @@ function renderTabs() {
   if (moduleView) moduleView.classList.toggle("is-hidden", !isModule);
   $("tab-canvas") && $("tab-canvas").classList.add("is-hidden");
   if (isModule) renderModuleView();
+  renderPreview();
   renderRailCounts();
 }
 
 /* ------------------------------------------------------------------ 预览 */
 
-function schedulePreview() {
-  if (!model.autoPreview) return;
-  clearTimeout(model.previewTimer);
-  model.previewTimer = setTimeout(refreshPreview, PREVIEW_DELAY);
+/** 预览请求体：带上当前所在模块的 key，后端就只跑那个模块。 */
+function previewBody() {
+  const tab = String(model.tab || "");
+  const key = tab.startsWith("output:") ? tab.slice("output:".length) : "";
+  return { state: collectState(), output: key };
 }
 
-function setPreviewMode(mode) {
-  model.previewMode = mode === "text" ? "text" : "image";
-  renderPreview();
-}
-
-function renderPreview() {
-  const imageMode = model.previewMode === "image";
-  $("preview-mode-image").classList.toggle("is-active", imageMode);
-  $("preview-mode-text").classList.toggle("is-active", !imageMode);
-  const image = $("preview-img");
-  const text = $("preview-text");
-  const empty = $("preview-empty");
-  const hasImage = Boolean(model.previewImage);
-  const hasText = Boolean(model.previewText);
-  image.hidden = !imageMode || !hasImage;
-  if (hasImage) image.src = model.previewImage;
-  text.hidden = imageMode || !hasText;
-  text.textContent = hasText ? model.previewText : "";
-  const has = imageMode ? hasImage : hasText;
-  empty.hidden = has;
-  if (!has) {
-    empty.textContent = model.previewError || "点击「刷新预览」生成预览";
-  }
-}
-
+/** 拉一次预览数据；模块自带预览页时只推消息、不打后端。 */
 async function refreshPreview() {
   clearTimeout(model.previewTimer);
+
+  // 模块自己画预览：数据仍由父窗口取（iframe 里的 fetch 拿不到鉴权）
+  const frameUrl = currentPreviewFrame();
+  if (frameUrl) {
+    const sequence = (model.previewSeq += 1);
+    $("preview-meta").textContent = "生成中…";
+    try {
+      const result = await bridge.apiPost("preview", previewBody());
+      if (sequence !== model.previewSeq) return;
+      model.previewImage = result.image || "";
+      model.previewText = result.text || "";
+      model.autoText = result.auto_text || "";
+      model.previewError = "";
+      $("preview-meta").textContent = `${result.count} 条 · ${result.groups} 组 · 图片 ${formatBytes(
+        result.bytes,
+      )} · 文本 ${model.previewText.length} 字`;
+      // 推完整结果：模块自定义字段（如 button）由它自己的预览页解读
+      pushPreviewData(frameUrl, { ...result, state: collectState() });
+      renderPreview();
+    } catch (error) {
+      if (sequence !== model.previewSeq) return;
+      $("preview-meta").textContent = "预览失败";
+      pushPreviewData(frameUrl, { state: collectState() });
+      renderPreview();
+    }
+    return;
+  }
+
   const sequence = (model.previewSeq += 1);
   const meta = $("preview-meta");
   meta.textContent = "生成中…";
   try {
-    const result = await bridge.apiPost("preview", { state: collectState() });
+    const result = await bridge.apiPost("preview", previewBody());
     if (sequence !== model.previewSeq) return;
     model.previewImage = result.image || "";
     model.previewText = result.text || "";
     model.autoText = result.auto_text || "";
+    model.previewExtra = result;
     model.previewError = "";
-    meta.textContent = `${result.count} 条 · ${result.groups} 组 · 图片 ${formatBytes(result.bytes)} · 文本 ${model.previewText.length} 字`;
+    meta.textContent = `${result.count} 条 · ${result.groups} 组 · 图片 ${formatBytes(
+      result.bytes,
+    )} · 文本 ${model.previewText.length} 字`;
     renderPreview();
   } catch (error) {
     if (sequence !== model.previewSeq) return;
@@ -1598,6 +1611,144 @@ async function refreshPreview() {
     model.previewError = `预览失败：${error.message}`;
     meta.textContent = "预览失败";
     renderPreview();
+  }
+}
+
+function schedulePreview() {
+  if (!model.autoPreview) return;
+  clearTimeout(model.previewTimer);
+  model.previewTimer = setTimeout(refreshPreview, PREVIEW_DELAY);
+}
+
+/** 取回模块预览页的 HTML 并写进 iframe。
+ *
+ * 不能直接给 iframe 设 src：扩展接口要求桥接鉴权头，浏览器导航过去会被 401。
+ */
+async function loadPreviewFrame() {
+  const key = String(model.tab || "").slice("output:".length);
+  const frame = $("preview-frame");
+  if (!frame || !key) return;
+  if (frame.dataset.loadedFor === key && frame.srcdoc) return;
+  try {
+    const result = await bridge.apiPost("output/preview-html", { key });
+    const html = (result && result.html) || "";
+    if (!html) {
+      frame.dataset.loadedFor = "";
+      frame.srcdoc = "";
+      return;
+    }
+    frame.dataset.loadedFor = key;
+    frame.srcdoc = html;
+  } catch (error) {
+    frame.srcdoc =
+      "<body style=\"font:13px sans-serif;padding:20px;color:#6b7787\">" +
+      "预览页加载失败：" + error.message + "</body>";
+  }
+}
+
+/** 把预览数据推给模块自带的预览页（iframe 无法自己请求扩展接口）。 */
+function pushPreviewData(frameUrl, data) {
+  const frame = $("preview-frame");
+  if (!frame || !frame.contentWindow) return;
+  const key = String(model.tab || "").slice("output:".length);
+  frame.contentWindow.postMessage(
+    { type: "help-page:preview-data", module: key, data },
+    "*",
+  );
+}
+
+/** 预览该显示哪一种：优先跟随当前模块，其次手选。 */
+function currentPreviewMode() {
+  const tab = String(model.tab || "");
+  if (tab.startsWith("output:")) {
+    const key = tab.slice("output:".length);
+    if (key === "text") return "text";
+    if (key === "image") return "image";
+  }
+  return model.previewMode || "image";
+}
+
+/** 当前模块是否自带预览页。 */
+function currentPreviewFrame() {
+  const tab = String(model.tab || "");
+  if (!tab.startsWith("output:")) return "";
+  const key = tab.slice("output:".length);
+  const item = (model.outputs || []).find((o) => o.key === key);
+  return (item && item.preview) || "";
+}
+
+function setPreviewMode(mode) {
+  model.previewMode = mode === "text" ? "text" : "image";
+  renderPreview();
+}
+
+/** 模块没写预览页、也没返回图片或文本时的兜底提示。
+ *
+ * 有自定义字段说明它本想自己画，提示去写 preview/index.html；
+ * 什么常见字段都没有则是最普通的空状态。
+ */
+function fallbackPreviewHint(extra) {
+  const skip = new Set([
+    "image",
+    "text",
+    "auto_text",
+    "bytes",
+    "count",
+    "groups",
+    "state",
+    "subtitle",
+  ]);
+  const keys = Object.keys(extra || {}).filter((key) => !skip.has(key));
+  if (keys.length) {
+    return `这个输出返回了自定义数据（${keys.join("、")}），可以在模块目录写 preview/index.html 自定义显示。`;
+  }
+  return "点击「刷新预览」生成预览";
+}
+
+function renderPreview() {
+  const frame = $("preview-frame");
+  const image = $("preview-img");
+  const text = $("preview-text");
+  const empty = $("preview-empty");
+  const frameUrl = currentPreviewFrame();
+
+  // 模块自带的预览页优先：HTML 由桥接接口取回，用 srcdoc 注入
+  const body = $("preview-body");
+  if (body) body.classList.toggle("has-frame", Boolean(frameUrl));
+  if (frame) {
+    frame.hidden = !frameUrl;
+    if (frameUrl) loadPreviewFrame();
+  }
+  if (frameUrl) {
+    if (image) image.hidden = true;
+    if (text) text.hidden = true;
+    if (empty) empty.hidden = true;
+    $("preview-modes") && ($("preview-modes").hidden = true);
+    return;
+  }
+  $("preview-modes") && ($("preview-modes").hidden = false);
+
+  const mode = currentPreviewMode();
+  const imageMode = mode === "image";
+  $("preview-mode-image") && $("preview-mode-image").classList.toggle("is-active", imageMode);
+  $("preview-mode-text") && $("preview-mode-text").classList.toggle("is-active", !imageMode);
+
+  const hasImage = Boolean(model.previewImage);
+  const hasText = Boolean(model.previewText);
+
+  if (image) {
+    image.hidden = !imageMode || !hasImage;
+    if (hasImage) image.src = model.previewImage;
+  }
+  if (text) {
+    text.hidden = imageMode || !hasText;
+    text.textContent = hasText ? model.previewText : "";
+  }
+
+  const has = imageMode ? hasImage : hasText;
+  if (empty) {
+    empty.hidden = has;
+    if (!has) empty.textContent = model.previewError || fallbackPreviewHint(model.previewExtra);
   }
 }
 
@@ -2456,6 +2607,16 @@ function bindChrome() {
   on("btn-new", "click", openCustomCreator);
   on("btn-trash", "click", openTrash);
   on("btn-preview", "click", refreshPreview);
+  on("preview-frame", "load", () => {
+    if (currentPreviewFrame()) refreshPreview();
+  });
+
+  // 预览页就绪后回推一次数据，避免首帧空白
+  window.addEventListener("message", (event) => {
+    const payload = event.data;
+    if (!payload || payload.type !== "help-page:preview-ready") return;
+    if (currentPreviewFrame()) refreshPreview();
+  });
   on("preview-mode-image", "click", () => setPreviewMode("image"));
   on("preview-mode-text", "click", () => setPreviewMode("text"));
   on("auto-preview", "change", (event) => {

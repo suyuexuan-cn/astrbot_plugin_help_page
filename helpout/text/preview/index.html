@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        background: #f4f6f9;
+        font: 13px/1.5 "Microsoft YaHei", system-ui, sans-serif;
+      }
+
+      pre {
+        margin: 0;
+        padding: 14px 16px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        color: #1d2530;
+      }
+
+      .hint {
+        color: #6b7787;
+        padding: 24px;
+        text-align: center;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <pre id="body" hidden></pre>
+    <div class="hint" id="hint">正在等待配置…</div>
+    <script>
+      var body = document.getElementById("body");
+      var hint = document.getElementById("hint");
+
+      HelpPreview.onData(function (data) {
+        var content = data.text || data.auto_text || "";
+        if (content) {
+          body.textContent = content;
+          body.hidden = false;
+          hint.hidden = true;
+        } else {
+          hint.textContent = "这个配置暂时生成不出文本";
+          hint.hidden = false;
+          body.hidden = true;
+        }
+      });
+    </script>
+  </body>
+</html>

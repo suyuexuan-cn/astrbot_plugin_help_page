@@ -209,6 +209,97 @@ async def serve_page(output: HelpOutput, asset: str) -> Any:
     return await _serve_file(page_dir, asset or "index.html")
 
 
+_PREVIEW_SDK = """
+<script>
+/* 主插件注入的预览 SDK：预览页不用自己处理 postMessage 协议。
+ *
+ *   HelpPreview.onData(function (data) {
+ *     // data 就是模块 preview() 返回的完整字段
+ *   });
+ */
+(function () {
+  var listeners = [];
+  var latest = null;
+  var moduleKey = "__KEY__";
+
+  window.HelpPreview = {
+    module: moduleKey,
+    onData: function (callback) {
+      if (typeof callback !== "function") return;
+      listeners.push(callback);
+      if (latest) callback(latest);
+    },
+  };
+
+  window.addEventListener("message", function (event) {
+    var payload = event.data;
+    if (!payload || payload.type !== "help-page:preview-data") return;
+    if (payload.module && payload.module !== moduleKey) return;
+    latest = payload.data || {};
+    for (var i = 0; i < listeners.length; i += 1) {
+      try {
+        listeners[i](latest);
+      } catch (error) {
+        console.error("HelpPreview onData 回调出错", error);
+      }
+    }
+  });
+
+  // 通知父窗口我已就绪
+  window.parent.postMessage(
+    { type: "help-page:preview-ready", module: moduleKey },
+    "*",
+  );
+})();
+</script>
+"""
+"""注入到每个预览页前面的 SDK。"""
+
+
+def inject_preview_sdk(html: str, key: str) -> str:
+    """把预览 SDK 插到页面的 </head> 前（没有 head 就插在最前）。
+
+    Args:
+        html: 模块预览页的原始 HTML。
+        key: 模块 key，用于过滤只属于自己的预览消息。
+
+    Returns:
+        注入了 HelpPreview 的 HTML。
+    """
+    script = _PREVIEW_SDK.replace("__KEY__", key)
+    lowered = html.lower()
+    index = lowered.find("</head>")
+    if index >= 0:
+        return html[:index] + script + html[index:]
+    return script + html
+
+
+def read_preview_html(output: HelpOutput) -> str:
+    """读模块预览页的 HTML 文本。
+
+    浏览器直接导航到扩展接口会因缺少鉴权头被拒，所以插件页通过桥接接口
+    取回 HTML，再用 srcdoc 写进 iframe；预览页因此必须自包含，不能 import 外部脚本。
+    """
+    page_dir = output.preview_page_dir
+    if page_dir is None:
+        return ""
+    target = page_dir / "index.html"
+    try:
+        html = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        logger.warning(f"[help_page] 读取 {output.key} 预览页失败: {exc}")
+        return ""
+    return inject_preview_sdk(html, output.key)
+
+
+async def serve_preview(output: HelpOutput, asset: str) -> Any:
+    """托管模块自带的预览页资源。"""
+    page_dir = output.preview_page_dir
+    if page_dir is None:
+        return error_response("该输出没有提供预览页", status_code=404)
+    return await _serve_file(page_dir, asset or "index.html")
+
+
 def shared_dir() -> Path:
     """插件公共页面资源目录（helpout/shared）。"""
     return Path(__file__).parent / "shared"
@@ -232,11 +323,14 @@ async def serve_shared(asset: str) -> Any:
 __all__ = [
     "FIELD_TYPES",
     "all_schemas",
+    "inject_preview_sdk",
     "load_schema",
     "load_settings",
+    "read_preview_html",
     "save_settings",
     "schema_payload",
     "serve_page",
+    "serve_preview",
     "serve_shared",
     "settings_path",
     "shared_dir",

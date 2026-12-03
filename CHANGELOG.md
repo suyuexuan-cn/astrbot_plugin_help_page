@@ -2,6 +2,108 @@
 
 本插件的版本变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [3.8.3] - 2026-12-04
+
+### 修复
+
+- **按钮预览拿不到数据**：`/preview` 只调用内置 `image` 与 `text` 的 `preview()`，按钮模块的 `preview()` 从未执行，导致它的预览页永远等不到 `button` 字段。现在改为按页面所在模块调用，前端请求带 `output` key；没指定时才回落到图片与文本。
+- 模块返回的自定义字段全部原样带出（不再只挑 `button` 一个），第三方想传什么就传什么。
+
+### 文档
+
+- `helpout/README.md` 重写：补充 `available()`、`group` 字段分组、`palettes` 配色声明、`output_key`、`preview()` 自定义字段透传等实际支持的用法；修正「下拉」为「左侧导航」等过时描述。
+
+
+## [3.8.2] - 2026-12-04
+
+### 改进
+
+- **没写预览页也有兜底**：模块只返回自定义字段（既没有图片也没有文本）时，预览区不再一片空白，而是提示「这个输出返回了自定义数据（xxx），可以在模块目录写 preview/index.html 自定义显示」。
+- 预览结果整份存进 `model.previewExtra`，兜底提示据此判断模块到底返回了什么。
+
+### 开发者体验
+
+- 只写 `__init__.py` 也能用：图片出图、文本出文，其它字段给提示。
+- 想要专属界面时才加 `preview/index.html`，且只需 `HelpPreview.onData(...)` 一句。
+
+
+## [3.8.1] - 2026-12-04
+
+### 改进
+
+- **预览页不再手写协议**：主插件在注入预览页 HTML 时自动塞入 `window.HelpPreview`，开发者只需 `HelpPreview.onData(data => ...)` 一句话，不用管 `postMessage` 的名字、ready 握手和 module 过滤。
+- 三个内置预览页去掉全部协议代码（原本每个文件 4 处），体积从 66/69/144 行降到 57/59/129 行。
+- `onData` 支持多次注册与晚注册（自动补发最新数据）。
+
+### 接口
+
+- `service.inject_preview_sdk(html, key)`：把 SDK 插到 `</head>` 前；没有 head 就插在最前。
+
+
+## [3.8.0] - 2026-12-04
+
+### 新增
+
+- **按钮模块可实时预览**：`build.py` 的 `build_chain()` 结果经 `describe_chain()` 序列化成 `{text, rows}`，插件页把整份预览结果推给模块预览页，由它自己画键盘。
+- 新增 `helpout/button/preview/index.html`：模拟 QQ 手机端键盘区，区分普通键、主色键与翻页键。
+
+### 架构
+
+- 主页面不再认识任何具体模块：推送的是完整预览结果（含模块自定义字段），渲染全部交给模块自己的预览页。
+- 第三方给按钮（或任何输出）写自己的预览，只需在自己的目录放 `preview/index.html`，不必改 `pages/help/`。
+
+### 验证
+
+- `describe_chain` 序列化测试：头部文字、多行按钮、primary 样式正确。
+- 主页面扫描确认无按钮专属逻辑残留。
+
+
+## [3.7.3] - 2026-12-04
+
+### 修复
+
+- **模块预览图被压扁**：`.preview-body` 用 `align-items: flex-start` + `overflow: auto`，iframe 只拿到内容高度，长图被截断。现在预览区在有 iframe 时切到 `has-frame` 样式，让 iframe 撑满整块并可内部滚动。
+- **底部「输出：—」不更新**：切模块时只调了 `renderPreview()`，漏了 `renderPreviewLabel()`，现在两者一起刷新。
+
+
+## [3.7.2] - 2026-12-04
+
+### 修复
+
+- **模块预览页仍显示「未授权」**：上一版让 iframe 用 `fetch` 取数据，但扩展接口要 `require_plugin_scope` 鉴权头，iframe 里拿不到；而给 iframe 设 `src` 指向接口地址时，浏览器导航同样缺鉴权头，返回的就是那段 JSON。
+- 现在改为：插件页通过桥接接口 `POST /output/preview-html` 取回预览页 HTML 文本，再用 `srcdoc` 注入 iframe。iframe 不再发起任何网络请求。
+- 预览页因此改为**自包含**：内联脚本与样式，不 import 外部文件。`preview-kit.js` 不再需要，已从预览流程移除。
+
+### 说明
+
+- 预览数据仍由父窗口取（父窗口有桥接鉴权），再 postMessage 推给 iframe。
+- 预览页地址带 mtime 版本戳，改完页面不会读到旧缓存。
+
+
+## [3.7.1] - 2026-12-04
+
+### 修复
+
+- **模块预览页显示「未授权」**：预览页在 iframe 里 `fetch` 扩展接口拿不到 Dashboard 鉴权，直接返回 `{"status":"error","message":"未授权"}`。改为父窗口取好预览数据再通过 postMessage 推给 iframe，iframe 不再自己请求后端。
+- `preview-kit.js` 相应改为 `listenForData(moduleKey, cb)`：订阅推来的数据，不再封装请求。
+- 预览页就绪时会回一条 `help-page:preview-ready`，父窗口收到后立即回推一次，避免首帧空白。
+
+
+## [3.7.0] - 2026-12-04
+
+### 新增
+
+- **预览跟随当前模块**：切到图片模块看图片，切到文字模块看文本，不用再手动点切换按钮。
+- **模块可自带预览页**：在 `helpout/<key>/preview/index.html` 放一个页面，插件页会自动把它内嵌为右侧预览，并通过 postMessage 推送当前配置。没写的模块自动回落到通用预览。
+- 新增 `helpout/shared/preview-kit.js`：预览页只需 `listenForState` + `renderPreview` 两行。
+- 内置的图片、文字模块已各带一份预览页作为参考实现。
+
+### 接口
+
+- 新增 `GET /output/preview/<key>/<file>`：托管模块自带的预览页资源。
+- `/state` 的 `outputs` 每项新增 `preview` 字段，指向该模块的预览页地址。
+
+
 ## [3.6.1] - 2026-12-04
 
 ### 调整
