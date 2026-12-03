@@ -275,7 +275,7 @@ function applyState(raw) {
         ? source.mine_meta
         : {},
   };
-  model.tab = ["content", "text", "button", "canvas"].includes(ui.tab)
+  model.tab = ["content", "text", "button", "output", "canvas"].includes(ui.tab)
     ? ui.tab
     : "content";
   model.swapped = ui.swapped === true;
@@ -1371,54 +1371,191 @@ function renderButtonPanel() {
   panel.append(node);
 }
 
-/** 帮助输出分区：列出 helpout/ 里已注册的模块，附页面跳转。 */
-function buildOutputsSection() {
-  const outputs = model.outputs || [];
-  if (!outputs.length) return null;
+/* 「帮助输出」页签：列出 helpout/ 下所有模块，选择当前使用哪个、单独配置每个模块。 */
 
-  const node = el("details", "section");
-  node.open = true;
-  node.append(el("summary", null, "帮助输出"));
+function outputState() {
+  model.state.output = model.state.output || {};
+  return model.state.output;
+}
+
+function outputSelection() {
+  return String(outputState().selected || "");
+}
+
+function setOutputSelection(key) {
+  outputState().selected = key;
+  markDirty();
+  renderOutputPanel();
+  schedulePreview();
+}
+
+function outputSettings(key) {
+  const all = outputState().settings || {};
+  return all[key] || {};
+}
+
+function setOutputSetting(key, name, value) {
+  const state = outputState();
+  state.settings = state.settings || {};
+  state.settings[key] = state.settings[key] || {};
+  state.settings[key][name] = value;
+  markDirty();
+}
+
+/** 拉取某个模块的 config.json schema（主插件已缓存的值）。 */
+async function fetchOutputSchema(key) {
+  try {
+    return await bridge.apiPost("output/config", { key });
+  } catch (error) {
+    return null;
+  }
+}
+
+function outputFieldNode(key, field) {
+  const saved = outputSettings(key);
+  const value = saved[field.name] !== undefined ? saved[field.name] : field.default;
+  let control;
+  if (field.type === "bool") {
+    control = checkbox(Boolean(value), (checked) =>
+      setOutputSetting(key, field.name, checked),
+    );
+  } else if (field.type === "select" || field.type === "multi") {
+    control = el("select");
+    if (field.type === "multi") control.multiple = true;
+    const chosen = new Set(
+      (field.type === "multi" ? value || [] : [value]).map(String),
+    );
+    for (const option of field.options || []) {
+      const opt = el("option", null, option.label ?? option.value ?? option);
+      opt.value = option.value ?? option;
+      if (chosen.has(String(opt.value))) opt.selected = true;
+      control.append(opt);
+    }
+    control.addEventListener("change", () => {
+      const next =
+        field.type === "multi"
+          ? Array.from(control.selectedOptions).map((o) => o.value)
+          : control.value;
+      setOutputSetting(key, field.name, next);
+    });
+  } else if (field.type === "text") {
+    control = textArea(value, field.placeholder || "");
+    control.addEventListener("input", () =>
+      setOutputSetting(key, field.name, control.value),
+    );
+  } else if (field.type === "int" || field.type === "float") {
+    control = numberInput(
+      value === undefined || value === null ? 0 : value,
+      field.min === undefined ? -999999 : field.min,
+      field.max === undefined ? 999999 : field.max,
+      (next) => setOutputSetting(key, field.name, next),
+    );
+  } else if (field.type === "color") {
+    control = el("input");
+    control.type = "color";
+    control.value = /^#[0-9a-f]{6}$/i.test(String(value)) ? value : "#ffffff";
+    control.addEventListener("input", () =>
+      setOutputSetting(key, field.name, control.value),
+    );
+  } else {
+    control = textInput(value, field.placeholder || "", (next) =>
+      setOutputSetting(key, field.name, next),
+    );
+  }
+  return fieldNode(field.label || field.name, control, field.hint || "");
+}
+
+/** 「帮助输出」页签：谁在用、有哪些、各自怎么配。 */
+function renderOutputPanel() {
+  const panel = $("output-panel");
+  if (!panel) return;
+  panel.replaceChildren();
+
+  const outputs = model.outputs || [];
+  const section = el("details", "section");
+  section.open = true;
+  section.append(el("summary", null, "当前使用"));
 
   const body = el("div", "section-body");
-  for (const item of outputs) {
-    const row = el("div", "field");
-    const line = el("div", "output-row");
-    line.append(el("strong", null, item.label || item.key));
-    line.append(el("span", "field-hint", item.builtin ? "内置" : "第三方"));
-    if (item.description) {
-      line.append(el("div", "field-hint", item.description));
-    }
-    if (item.page) {
-      const link = el("a", "btn tiny", "打开设置页");
-      link.href = item.page;
-      link.target = "_blank";
-      link.rel = "noopener";
-      line.append(link);
-    }
-    row.append(line);
-    body.append(row);
+  if (!outputs.length) {
+    body.append(
+      el("div", "field-hint", "没有发现任何输出模块，请检查插件目录下的 helpout/。"),
+    );
+    section.append(body);
+    panel.append(section);
+    return;
   }
+
+  const select = el("select");
+  const empty = el("option", null, "（未设置，用插件配置）");
+  empty.value = "";
+  select.append(empty);
+  for (const item of outputs) {
+    const opt = el("option", null, item.label || item.key);
+    opt.value = item.key;
+    if (item.key === outputSelection()) opt.selected = true;
+    select.append(opt);
+  }
+  select.addEventListener("change", () => setOutputSelection(select.value));
+
+  body.append(
+    fieldNode(
+      "输出方式",
+      select,
+      "这里选择的优先级高于插件配置里的「帮助输出方式」",
+    ),
+  );
 
   const failures = model.outputFailures || [];
   if (failures.length) {
     const warn = el("div", "field-hint");
-    warn.textContent ="有 " + failures.length + " 个输出模块加载失败";
     warn.style.color = "#c2410c";
+    warn.textContent =
+      "有 " + failures.length + " 个输出模块加载失败：" +
+      failures.map((f) => f.module).join("、");
     body.append(warn);
   }
+  section.append(body);
+  panel.append(section);
 
-  body.append(
-    el(
-      "div",
-      "field-hint",
-      "把新文件夹放进插件目录的 helpout/ 下即可增加输出方式；删除文件夹即移除。",
-    ),
-  );
-  node.append(body);
-  return node;
+  for (const item of outputs) {
+    const card = el("details", "section");
+    card.open = false;
+    card.append(el("summary", null, (item.label || item.key) + (item.builtin ? "（内置）" : "")));
+
+    const cardBody = el("div", "section-body");
+    if (item.description) {
+      cardBody.append(el("div", "field-hint", item.description));
+    }
+    const fields = (item.fields || []);
+    if (fields.length) {
+      for (const field of fields) cardBody.append(outputFieldNode(item.key, field));
+    } else {
+      cardBody.append(el("div", "field-hint", "这个输出没有可调设置项。"));
+    }
+    if (item.page) {
+      const link = el("a", "btn tiny", "打开独立设置页");
+      link.href = item.page;
+      link.target = "_blank";
+      link.rel = "noopener";
+      cardBody.append(link);
+    }
+    card.append(cardBody);
+    panel.append(card);
+  }
 }
 
+/** 载入每个模块的 settings schema，挂到 model.outputs 上。 */
+async function loadOutputSchemas() {
+  const outputs = model.outputs || [];
+  await Promise.all(
+    outputs.map(async (item) => {
+      const payload = await fetchOutputSchema(item.key);
+      item.fields = (payload && payload.schema && payload.schema.fields) || [];
+    }),
+  );
+  renderOutputPanel();
+}
 
 function buildInfoSection() {
   const node = el("details", "section");
@@ -1508,8 +1645,6 @@ function renderPanel() {
   panel.replaceChildren();
   const paletteSection = buildPaletteSection();
   if (paletteSection) panel.append(paletteSection);
-  const outputsSection = buildOutputsSection();
-  if (outputsSection) panel.append(outputsSection);
   for (const section of model.schema) panel.append(buildSection(section));
   panel.append(buildInfoSection());
 }
@@ -1533,7 +1668,7 @@ function setSwapped(swapped) {
 
 /** 同步左栏页签与左右互换状态；两者都会随配置一起保存。 */
 function renderTabs() {
-  for (const tab of ["content", "text", "button", "canvas"]) {
+  for (const tab of ["content", "text", "button", "output", "canvas"]) {
     $(`tab-btn-${tab}`).classList.toggle("is-active", model.tab === tab);
     $(`tab-${tab}`).classList.toggle("is-hidden", model.tab !== tab);
   }
@@ -2403,6 +2538,7 @@ function renderAll() {
   renderCanvasHead();
   renderTextPanel();
   renderButtonPanel();
+  renderOutputPanel();
   renderTabs();
 }
 
@@ -2427,6 +2563,7 @@ function bindChrome() {
   $("tab-btn-canvas").addEventListener("click", () => setTab("canvas"));
   $("tab-btn-text").addEventListener("click", () => setTab("text"));
   $("tab-btn-button").addEventListener("click", () => setTab("button"));
+  $("tab-btn-output").addEventListener("click", () => setTab("output"));
   $("btn-swap").addEventListener("click", () => setSwapped(!model.swapped));
   $("search").addEventListener("input", (event) => {
     model.search = event.target.value.trim();
@@ -2502,6 +2639,7 @@ async function init() {
     ? data.output_failures
     : [];
   applyState(data.state);
+  await loadOutputSchemas();
 
   renderAll();
   refreshPreview();

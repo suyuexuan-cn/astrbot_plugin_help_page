@@ -42,6 +42,9 @@ class HelpContext:
     settings: dict[str, Any] = field(default_factory=dict)
     """当前输出自己的 config.json 设置值。"""
 
+    output_key: str = ""
+    """本次选用的输出模块 key，方便模块判断自己是否被选中。"""
+
     theme: Any = None
     """已注入版本行的 Theme；图片类输出直接使用。"""
 

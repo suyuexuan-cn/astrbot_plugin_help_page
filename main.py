@@ -573,12 +573,18 @@ class HelpPagePlugin(Star):
         theme = await self._with_version(
             self.store.appearance(self._appearance_defaults())
         )
+        output_state = current.get("output") or {}
+        all_settings = output_state.get("settings") or {}
+        selected = str(output_state.get("selected") or "").strip()
+        settings = all_settings.get(selected) or {}
         return HelpContext(
             entries=entries,
             groups=groups,
             subtitle=subtitle,
             query=query,
             state=current,
+            settings=settings if isinstance(settings, dict) else {},
+            output_key=selected,
             theme=theme,
             version_text=theme.version_text,
         )
@@ -602,9 +608,12 @@ class HelpPagePlugin(Star):
         output = self.outputs.get(key)
         if output is None:
             return error_response("没有这个输出模块", status_code=404)
-        if payload.get("values") is None:
+        if "values" not in payload:
             return json_response(schema_payload(output))
-        saved = save_settings(output, payload["values"])
+        values = payload.get("values")
+        if not isinstance(values, dict):
+            return error_response("values 必须是 JSON 对象", status_code=400)
+        saved = save_settings(output, values)
         return json_response({"saved": True, "key": key, "values": saved})
 
     async def api_output_page(self, asset: str = ""):
@@ -662,7 +671,12 @@ class HelpPagePlugin(Star):
         Returns:
             输出模块的 key。
         """
-        mode = str(self.config.get("output_mode") or "image").strip().lower()
+        page_choice = str(
+            (self.store.state.get("output") or {}).get("selected") or ""
+        ).strip().lower()
+        mode = page_choice or str(
+            self.config.get("output_mode") or "image"
+        ).strip().lower()
         if mode not in self.outputs:
             mode = "image" if "image" in self.outputs else next(iter(self.outputs), "")
         if not _BUTTONS_SUPPORTED or event is None:

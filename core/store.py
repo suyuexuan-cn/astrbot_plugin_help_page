@@ -38,7 +38,7 @@ LEGACY_FILE = "help_data.json"
 CONTENT_FIELDS = ("hidden", "overrides", "custom", "groups", "order")
 """写入文本内容文件的字段。"""
 
-CANVAS_FIELDS = ("appearance", "text", "button", "ui")
+CANVAS_FIELDS = ("appearance", "text", "button", "output", "ui")
 """写入画布内容文件的字段。"""
 
 MINING_FIELDS = ("mining", "dismissed", "mine_meta")
@@ -56,7 +56,7 @@ PERMISSION_OPTIONS = [
 KIND_OPTIONS = ["command", "feature"]
 """条目类型：真实指令，或 AI 挖掘出的、没有触发词的非指令功能。"""
 
-UI_TABS = ["content", "text", "canvas"]
+UI_TABS = ["content", "text", "button", "output", "canvas"]
 """插件页左栏的页签：内容调整、文字调整、画布调整。"""
 
 DEFAULT_STATE: dict[str, Any] = {
@@ -66,6 +66,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "appearance": {},
     "text": {},
     "button": {},
+    "output": {},
     "groups": {},
     "order": [],
     "ui": {},
@@ -299,6 +300,7 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
         "ui": _normalize_ui(state.get("ui")),
         "text": _normalize_text(state.get("text")),
         "button": _normalize_button(state.get("button")),
+        "output": _normalize_output(state.get("output")),
         "mining": _normalize_mining(state.get("mining")),
         "dismissed": _normalize_dismissed(state.get("dismissed")),
         "mine_meta": _normalize_mine_meta(state.get("mine_meta")),
@@ -454,6 +456,36 @@ def _normalize_text(raw: Any) -> dict[str, Any]:
     if isinstance(body, str) and body.strip():
         text["body"] = body
     return text
+
+
+def _normalize_output(raw: Any) -> dict[str, Any]:
+    """校验「帮助输出」页签的选项：当前用哪个模块、每个模块自己的设置。
+
+    模块的 key 不在这里做白名单校验——第三方模块随时可能增减，
+    运行时由主插件对照已注册列表判断是否有效。
+
+    Args:
+        raw: 页面提交的输出选项。
+
+    Returns:
+        含 selected 与 settings 的映射；没提交过则为空字典。
+    """
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    output: dict[str, Any] = {}
+    selected = str(raw.get("selected") or "").strip()
+    if selected:
+        output["selected"] = selected
+    settings = raw.get("settings")
+    if isinstance(settings, dict):
+        cleaned = {
+            str(key): value
+            for key, value in settings.items()
+            if str(key).strip() and isinstance(value, dict)
+        }
+        if cleaned:
+            output["settings"] = cleaned
+    return output
 
 
 def _normalize_button(raw: Any) -> dict[str, Any]:
