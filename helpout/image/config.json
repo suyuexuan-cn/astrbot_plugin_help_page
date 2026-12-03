@@ -1,12 +1,34 @@
 {
   "title": "图片合成",
+  "description": "本地 Pillow 合成一张帮助图",
   "fields": [
     {
-      "name": "note",
+      "name": "title",
       "type": "string",
-      "label": "备注",
+      "label": "主标题",
+      "default": "功能帮助",
+      "hint": "帮助图最上方的大标题"
+    },
+    {
+      "name": "footer",
+      "type": "string",
+      "label": "页脚",
       "default": "",
-      "hint": "仅本页面使用，可留空"
+      "hint": "留空则不显示"
+    },
+    {
+      "name": "show_version",
+      "type": "bool",
+      "label": "显示版本行",
+      "default": true,
+      "hint": "标题下方显示 AstrBot 本体版本与 WebUI 版本"
+    },
+    {
+      "name": "font_path",
+      "type": "string",
+      "label": "字体文件",
+      "default": "",
+      "hint": "例如 C:/Windows/Fonts/msyh.ttc；留空用插件内置的荆南圆体，再回退系统字体"
     }
   ]
 }

@@ -30,8 +30,7 @@ class BothOutput(HelpOutput):
 
     async def preview(self, ctx: HelpContext) -> dict[str, Any]:
         """同时返回图文预览数据。"""
-        data: dict[str, Any] = {}
-        data.update(await TextOutput().preview(ctx))
+        data: dict[str, Any] = dict(await TextOutput().preview(ctx))
         image = await ImageOutput().preview(ctx)
         if image.get("image_bytes"):
             data["image_bytes"] = image["image_bytes"]

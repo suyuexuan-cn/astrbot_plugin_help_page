@@ -9,26 +9,25 @@ from ..parts import Part, TextPart
 
 
 def render(ctx: HelpContext) -> str:
-    """手改文本优先，否则按条目自动生成（含可选的标题行）。"""
+    """手改文本优先，否则按模块设置自动生成。"""
     from ...core.renderer import build_text
 
-    options = ctx.state.get("text") or {}
-    body = str(options.get("body") or "")
+    body = str(ctx.setting("body") or "")
     if body.strip():
         return body
 
-    subtitle = str(options.get("subtitle") or "").strip() or ctx.subtitle
+    subtitle = str(ctx.setting("subtitle") or "").strip() or ctx.subtitle
     text = build_text(
         ctx.groups,
         subtitle,
-        options.get("show_group_header", True),
-        ctx.theme.feature_mark,
-        ctx.theme.version_text,
-        options.get("show_version", True),
-        options.get("show_description", True),
-        options.get("show_alias", True),
+        bool(ctx.setting("show_group_header", True)),
+        getattr(ctx.theme, "feature_mark", ""),
+        ctx.version_text,
+        bool(ctx.setting("show_version", True)),
+        bool(ctx.setting("show_description", True)),
+        bool(ctx.setting("show_alias", True)),
     )
-    title = str(options.get("title") or "").strip()
+    title = str(ctx.setting("title") or "").strip()
     return f"{title}\n{text}" if title else text
 
 

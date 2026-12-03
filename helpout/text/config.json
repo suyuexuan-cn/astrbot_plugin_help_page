@@ -1,12 +1,51 @@
 {
   "title": "文字合成",
+  "description": "纯文本指令列表，方便长按复制",
   "fields": [
     {
-      "name": "prefix",
+      "name": "title",
       "type": "string",
-      "label": "开头附言",
+      "label": "名字",
       "default": "",
-      "hint": "留空表示不加；会加在整段文字最前面"
+      "hint": "自动生成时放在最上面一行；手改整段文本时不生效"
+    },
+    {
+      "name": "subtitle",
+      "type": "string",
+      "label": "副标题",
+      "default": "",
+      "hint": "留空则显示自动统计的条数"
+    },
+    {
+      "name": "show_group_header",
+      "type": "bool",
+      "label": "显示分组标题",
+      "default": true
+    },
+    {
+      "name": "show_description",
+      "type": "bool",
+      "label": "显示指令说明",
+      "default": true
+    },
+    {
+      "name": "show_alias",
+      "type": "bool",
+      "label": "显示别名",
+      "default": true
+    },
+    {
+      "name": "show_version",
+      "type": "bool",
+      "label": "显示版本行",
+      "default": true
+    },
+    {
+      "name": "body",
+      "type": "text",
+      "label": "手改文本",
+      "default": "",
+      "hint": "整段手改；留空则按上面的选项自动生成"
     }
   ]
 }

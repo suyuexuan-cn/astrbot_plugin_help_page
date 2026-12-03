@@ -1,12 +1,58 @@
 {
   "title": "按钮合成",
+  "description": "可点击按钮菜单（测试功能，仅 QQ 官方机器人）",
   "fields": [
     {
-      "name": "note",
+      "name": "enabled",
+      "type": "bool",
+      "label": "启用按钮",
+      "default": false,
+      "hint": "启用且当前平台受支持时才发按钮。目前仅 QQ 官方机器人（qq_official / qq_official_webhook）支持，且极不稳定"
+    },
+    {
+      "name": "mode",
+      "type": "select",
+      "label": "分页方式",
+      "default": "group",
+      "options": [
+        {"value": "group", "label": "按分组"},
+        {"value": "flat", "label": "平铺"},
+        {"value": "first_char", "label": "按首字"}
+      ]
+    },
+    {
+      "name": "nav",
+      "type": "select",
+      "label": "翻页按钮",
+      "default": "step",
+      "options": [
+        {"value": "step", "label": "上一页 / 下一页"},
+        {"value": "edges", "label": "首页 / 末页 + 上下页"},
+        {"value": "numbers", "label": "页码"}
+      ]
+    },
+    {
+      "name": "page_size",
+      "type": "int",
+      "label": "每页条数",
+      "default": 12,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "name": "per_row",
+      "type": "int",
+      "label": "每行按钮",
+      "default": 3,
+      "min": 1,
+      "max": 5
+    },
+    {
+      "name": "hint",
       "type": "string",
-      "label": "备注",
+      "label": "提示文字",
       "default": "",
-      "hint": "预留字段，目前不影响渲染"
+      "hint": "按钮菜单第一行下方那句话，留空用默认"
     }
   ]
 }

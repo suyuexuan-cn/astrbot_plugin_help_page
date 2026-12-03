@@ -30,15 +30,11 @@
             <button class="tab" id="tab-btn-canvas" type="button">
               画布调整
             </button>
-            <button class="tab" id="tab-btn-text" type="button">
-              文字调整
-            </button>
-            <button class="tab" id="tab-btn-button" type="button">
-              按钮调整
-            </button>
             <button class="tab" id="tab-btn-output" type="button">
               帮助输出
             </button>
+            <select id="output-switch" class="output-switch" title="切换帮助输出方式">
+            </select>
             <span class="tabs-divider" aria-hidden="true"></span>
             <span class="pane-title" id="list-title">功能清单</span>
             <span class="pane-hint" id="list-stats"></span>
@@ -87,14 +83,6 @@
           <div class="tab-panel is-hidden" id="tab-canvas">
             <div class="canvas-head" id="canvas-head"></div>
             <div class="panel" id="panel"></div>
-          </div>
-
-          <div class="tab-panel is-hidden" id="tab-text">
-            <div class="panel" id="text-panel"></div>
-          </div>
-
-          <div class="tab-panel is-hidden" id="tab-button">
-            <div class="panel" id="button-panel"></div>
           </div>
 
           <div class="tab-panel is-hidden" id="tab-output">

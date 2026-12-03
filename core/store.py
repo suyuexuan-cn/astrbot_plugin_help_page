@@ -38,7 +38,7 @@ LEGACY_FILE = "help_data.json"
 CONTENT_FIELDS = ("hidden", "overrides", "custom", "groups", "order")
 """写入文本内容文件的字段。"""
 
-CANVAS_FIELDS = ("appearance", "text", "button", "output", "ui")
+CANVAS_FIELDS = ("appearance", "output", "ui")
 """写入画布内容文件的字段。"""
 
 MINING_FIELDS = ("mining", "dismissed", "mine_meta")
@@ -64,8 +64,6 @@ DEFAULT_STATE: dict[str, Any] = {
     "overrides": {},
     "custom": [],
     "appearance": {},
-    "text": {},
-    "button": {},
     "output": {},
     "groups": {},
     "order": [],
@@ -290,7 +288,7 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
             seen.add(clean_key)
             order.append(clean_key)
 
-    return {
+    normalized = {
         "hidden": hidden,
         "overrides": overrides,
         "custom": custom,
@@ -298,13 +296,12 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
         "groups": groups,
         "order": order,
         "ui": _normalize_ui(state.get("ui")),
-        "text": _normalize_text(state.get("text")),
-        "button": _normalize_button(state.get("button")),
         "output": _normalize_output(state.get("output")),
         "mining": _normalize_mining(state.get("mining")),
         "dismissed": _normalize_dismissed(state.get("dismissed")),
         "mine_meta": _normalize_mine_meta(state.get("mine_meta")),
     }
+    return migrate_legacy_sections(normalized, state)
 
 
 def _normalize_mining(raw: Any) -> list[dict[str, Any]]:
@@ -429,33 +426,35 @@ def _normalize_ui(raw: Any) -> dict[str, Any]:
     return ui
 
 
-def _normalize_text(raw: Any) -> dict[str, Any]:
-    """校验「文字调整」页签的选项，只保留认识的字段。
+def migrate_legacy_sections(
+    state: dict[str, Any], raw: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """把旧版 text / button 段迁移进 output.settings，避免升级丢配置。
 
-    只存用户显式改过的项；没出现过的键输出时回落到默认值（全部显示）。
+    旧版把文字与按钮设置直接存在 help_canvas.json 顶层；现在这两块归
+    helpout/text 与 helpout/button 自己管，设置搬进 output.settings.<key>。
 
     Args:
-        raw: 页面提交的文字输出选项。
+        state: 规整后的配置副本。
+        raw: 页面提交的原始配置，旧字段要从这里读。
 
     Returns:
-        布尔开关与副标题的映射；页面没提交过则为空字典。
+        迁移后的配置；没有旧字段时原样返回。
     """
-    if not isinstance(raw, dict) or not raw:
-        return {}
-    text: dict[str, Any] = {}
-    for name in ("show_group_header", "show_description", "show_alias", "show_version"):
-        if isinstance(raw.get(name), bool):
-            text[name] = raw[name]
-    title = str(raw.get("title") or "").strip()
-    if title:
-        text["title"] = title
-    subtitle = str(raw.get("subtitle") or "").strip()
-    if subtitle:
-        text["subtitle"] = subtitle
-    body = raw.get("body")
-    if isinstance(body, str) and body.strip():
-        text["body"] = body
-    return text
+    output = state.get("output") or {}
+    settings = dict(output.get("settings") or {})
+    changed = False
+    for legacy, key in (("text", "text"), ("button", "button")):
+        value = (raw or {}).get(legacy) if raw else state.get(legacy)
+        if isinstance(value, dict) and value and key not in settings:
+            settings[key] = value
+            changed = True
+    if changed:
+        output = dict(output)
+        output["settings"] = settings
+        state = dict(state)
+        state["output"] = output
+    return state
 
 
 def _normalize_output(raw: Any) -> dict[str, Any]:
@@ -486,38 +485,6 @@ def _normalize_output(raw: Any) -> dict[str, Any]:
         if cleaned:
             output["settings"] = cleaned
     return output
-
-
-def _normalize_button(raw: Any) -> dict[str, Any]:
-    """校验「按钮调整」页签的选项，只保留认识的字段。
-
-    Args:
-        raw: 页面提交的按钮菜单选项。
-
-    Returns:
-        group_first / page_size / per_row / hint 的映射；没提交过则为空字典。
-    """
-    if not isinstance(raw, dict) or not raw:
-        return {}
-    button: dict[str, Any] = {}
-    if isinstance(raw.get("group_first"), bool):
-        button["group_first"] = raw["group_first"]
-    mode = str(raw.get("mode") or "")
-    if mode in {"group", "flat", "first_char"}:
-        button["mode"] = mode
-    nav = str(raw.get("nav") or "")
-    if nav in {"step", "edges", "numbers"}:
-        button["nav"] = nav
-    for name, low, high in (("page_size", 1, 20), ("per_row", 1, 5)):
-        try:
-            value = int(raw.get(name))
-        except (TypeError, ValueError):
-            continue
-        button[name] = max(low, min(high, value))
-    hint = str(raw.get("hint") or "").strip()
-    if hint:
-        button["hint"] = hint
-    return button
 
 
 def _normalize_appearance(raw: Any) -> dict[str, Any]:

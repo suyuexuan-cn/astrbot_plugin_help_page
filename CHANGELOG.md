@@ -2,6 +2,23 @@
 
 本插件的版本变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [2.2.0] - 2026-12-04
+
+本次按「谁管归谁」重排配置与页面。
+
+### 变更
+
+- **插件配置页只留插件自身的行为开关**：`commands`、`block_builtin_help`、`filter_by_permission`、`show_builtin_commands`、`ignored_plugins`、`ai_provider`。移除 `output_mode`、`button_mode`、`show_version`、`font_path`、`image_title`、`image_footer`——这些属于各输出模块。
+- **设置搬进各模块 config.json**：图片模块管标题/页脚/字体/版本行；文字模块管名字/副标题/显示项/手改文本；按钮模块管启用/分页方式/翻页样式/每页条数/每行按钮/提示文字。
+- **Web 页收敛为三个页签**：内容调整（默认）、画布调整、帮助输出；顶部新增「切换输出方式」下拉，改完即生效。
+- 按钮模块新增 `enabled` 开关，未启用或平台不支持时自动跳过并回退到下一个可用模块。
+- 旧配置里的 `text` / `button` 段自动迁移到 `output.settings`，升级不丢设置。
+
+### 修复
+
+- 预览接口不再依赖已删除的配置项。
+
+
 ## [2.1.0] - 2026-12-04
 
 ### 新增

@@ -275,7 +275,7 @@ function applyState(raw) {
         ? source.mine_meta
         : {},
   };
-  model.tab = ["content", "text", "button", "output", "canvas"].includes(ui.tab)
+  model.tab = ["content", "output", "canvas"].includes(ui.tab)
     ? ui.tab
     : "content";
   model.swapped = ui.swapped === true;
@@ -515,8 +515,7 @@ function collectState() {
     overrides: model.state.overrides,
     custom: model.state.custom,
     appearance: model.state.appearance,
-    text: model.state.text,
-    button: model.state.button,
+    output: model.state.output,
     groups,
     order: entries.map((entry) => entry.key),
     ui: { tab: model.tab, swapped: model.swapped },
@@ -1124,347 +1123,6 @@ function renderCanvasHead() {
   }
 }
 
-/* ------------------------------------------------------------------ 文字调整 */
-
-const TEXT_DEFAULTS = {
-  show_group_header: true,
-  show_description: true,
-  show_alias: true,
-  show_version: true,
-};
-
-/** 文本选项当前生效值：用户改过的优先，否则用默认（全部显示）。 */
-function textValue(name) {
-  const stored = model.state.text ? model.state.text[name] : undefined;
-  return typeof stored === "boolean" ? stored : TEXT_DEFAULTS[name];
-}
-
-/** 写回文本选项；与默认值相同时删掉，让配置保持最小。 */
-function setTextValue(name, value) {
-  model.state.text = { ...(model.state.text || {}) };
-  if (value === TEXT_DEFAULTS[name]) {
-    delete model.state.text[name];
-  } else {
-    model.state.text[name] = value;
-  }
-  markDirty();
-  schedulePreview();
-}
-
-function setTextSubtitle(value) {
-  model.state.text = { ...(model.state.text || {}) };
-  const text = String(value || "").trim();
-  if (text) {
-    model.state.text.subtitle = text;
-  } else {
-    delete model.state.text.subtitle;
-  }
-  markDirty();
-  schedulePreview();
-}
-
-function textBody() {
-  return (model.state.text && model.state.text.body) || "";
-}
-
-function setTextBody(value) {
-  model.state.text = { ...(model.state.text || {}) };
-  const text = String(value || "");
-  if (text.trim()) {
-    model.state.text.body = text;
-  } else {
-    delete model.state.text.body;
-  }
-  markDirty();
-  schedulePreview();
-}
-
-function setTextTitle(value) {
-  model.state.text = { ...(model.state.text || {}) };
-  const text = String(value || "").trim();
-  if (text) {
-    model.state.text.title = text;
-  } else {
-    delete model.state.text.title;
-  }
-  markDirty();
-  schedulePreview();
-}
-
-/** 「文字调整」页签：直接编辑聊天里要发出的整段文本，随时可按条目重新生成。 */
-function renderTextPanel() {
-  const panel = $("text-panel");
-  panel.replaceChildren();
-
-  const editorSection = el("details", "section");
-  editorSection.open = true;
-  editorSection.append(el("summary", null, "文本内容（可直接编辑）"));
-  const editorBody = el("div", "section-body");
-
-  const area = el("textarea", "text-editor");
-  area.value = textBody();
-  area.spellcheck = false;
-  area.placeholder = "留空 = 按下面的自动选项生成";
-  area.addEventListener("input", () => setTextBody(area.value));
-
-  const toolbar = el("div", "toolbar");
-  toolbar.append(
-    button("从条目重新生成", "btn tiny", () => {
-      if (!model.autoText) {
-        toast("预览还没生成，稍后再试");
-        return;
-      }
-      area.value = model.autoText;
-      setTextBody(model.autoText);
-      toast("已按当前条目重新生成，可继续手改");
-    }),
-    button("恢复自动生成", "btn tiny", () => {
-      area.value = model.autoText || "";
-      setTextBody("");
-      toast("已删除手改内容，恢复按条目自动生成");
-    }),
-  );
-
-  editorBody.append(
-    toolbar,
-    area,
-    el(
-      "div",
-      "field-hint",
-      "直接改这里 → 保存后聊天发出的就是这段文字；右侧预览切到「文字」可看实时效果。",
-    ),
-  );
-  editorSection.append(editorBody);
-  panel.append(editorSection);
-
-  const auto = el("details", "section");
-  auto.open = false;
-  auto.append(el("summary", null, "自动生成选项"));
-  const autoBody = el("div", "section-body");
-  autoBody.append(
-    fieldNode(
-      "名字",
-      textInput((model.state.text && model.state.text.title) || "", "例如：功能帮助", setTextTitle),
-      "自动生成时放在最上面一行；手改文本时不生效",
-    ),
-    fieldNode(
-      "副标题",
-      textInput(
-        (model.state.text && model.state.text.subtitle) || "",
-        "留空则显示自动统计的条数",
-        setTextSubtitle,
-      ),
-      "只在没有手改文本时生效",
-    ),
-    fieldNode(
-      "显示分组标题",
-      checkbox(textValue("show_group_header"), (checked) =>
-        setTextValue("show_group_header", checked),
-      ),
-    ),
-    fieldNode(
-      "显示指令说明",
-      checkbox(textValue("show_description"), (checked) =>
-        setTextValue("show_description", checked),
-      ),
-    ),
-    fieldNode(
-      "显示别名",
-      checkbox(textValue("show_alias"), (checked) =>
-        setTextValue("show_alias", checked),
-      ),
-    ),
-    fieldNode(
-      "显示版本行",
-      checkbox(textValue("show_version"), (checked) =>
-        setTextValue("show_version", checked),
-      ),
-    ),
-  );
-  auto.append(autoBody);
-  panel.append(auto);
-}
-
-const BUTTON_DEFAULTS = { mode: "group", nav: "step", page_size: 12, per_row: 3, hint: "" };
-
-function buttonValue(name) {
-  const raw = model.state.button ? model.state.button[name] : undefined;
-  return raw === undefined ? BUTTON_DEFAULTS[name] : raw;
-}
-
-function setButtonValue(name, value) {
-  model.state.button = { ...(model.state.button || {}) };
-  if (value === BUTTON_DEFAULTS[name]) {
-    delete model.state.button[name];
-  } else {
-    model.state.button[name] = value;
-  }
-  markDirty();
-  schedulePreview();
-}
-
-function setButtonHint(value) {
-  model.state.button = { ...(model.state.button || {}) };
-  const text = String(value || "").trim();
-  if (text) {
-    model.state.button.hint = text;
-  } else {
-    delete model.state.button.hint;
-  }
-  markDirty();
-  schedulePreview();
-}
-
-/** 「按钮调整」页签：官方 QQ 机器人按钮菜单的分组 / 分页 / 提示文字。 */
-function renderButtonPanel() {
-  const panel = $("button-panel");
-  panel.replaceChildren();
-
-  const node = el("details", "section");
-  node.open = true;
-  node.append(el("summary", null, "官方 QQ 机器人按钮"));
-  const body = el("div", "section-body");
-  body.append(
-    el(
-      "div",
-      "field-hint",
-      "改完点右上角「保存」；QQ 键盘最多 5 行 × 5 键，每页条数会被压到 每行 × 4。",
-    ),
-    fieldNode(
-      "分页方式",
-      optionSelect(
-        ["group", "flat", "first_char"],
-        ["按分组", "平铺", "按首字"],
-        buttonValue("mode"),
-        (value) => setButtonValue("mode", value),
-      ),
-      "按分组=先选分组再翻页；平铺=所有指令一起翻；按首字=数字/字母/汉字首字分组",
-    ),
-    fieldNode(
-      "翻页按钮",
-      optionSelect(
-        ["step", "edges", "numbers"],
-        ["上一页 / 下一页", "首页 / 末页 + 上下页", "页码"],
-        buttonValue("nav"),
-        (value) => setButtonValue("nav", value),
-      ),
-    ),
-    fieldNode(
-      "每页条数",
-      numberInput(buttonValue("page_size"), 1, 20, (value) =>
-        setButtonValue("page_size", value),
-      ),
-    ),
-    fieldNode(
-      "每行按钮",
-      numberInput(buttonValue("per_row"), 1, 5, (value) =>
-        setButtonValue("per_row", value),
-      ),
-    ),
-    fieldNode(
-      "提示文字",
-      textInput(buttonValue("hint"), "点击下方按钮直接执行指令。", setButtonHint),
-      "按钮菜单第一行下方的那句话",
-    ),
-  );
-  node.append(body);
-  panel.append(node);
-}
-
-/* 「帮助输出」页签：列出 helpout/ 下所有模块，选择当前使用哪个、单独配置每个模块。 */
-
-function outputState() {
-  model.state.output = model.state.output || {};
-  return model.state.output;
-}
-
-function outputSelection() {
-  return String(outputState().selected || "");
-}
-
-function setOutputSelection(key) {
-  outputState().selected = key;
-  markDirty();
-  renderOutputPanel();
-  schedulePreview();
-}
-
-function outputSettings(key) {
-  const all = outputState().settings || {};
-  return all[key] || {};
-}
-
-function setOutputSetting(key, name, value) {
-  const state = outputState();
-  state.settings = state.settings || {};
-  state.settings[key] = state.settings[key] || {};
-  state.settings[key][name] = value;
-  markDirty();
-}
-
-/** 拉取某个模块的 config.json schema（主插件已缓存的值）。 */
-async function fetchOutputSchema(key) {
-  try {
-    return await bridge.apiPost("output/config", { key });
-  } catch (error) {
-    return null;
-  }
-}
-
-function outputFieldNode(key, field) {
-  const saved = outputSettings(key);
-  const value = saved[field.name] !== undefined ? saved[field.name] : field.default;
-  let control;
-  if (field.type === "bool") {
-    control = checkbox(Boolean(value), (checked) =>
-      setOutputSetting(key, field.name, checked),
-    );
-  } else if (field.type === "select" || field.type === "multi") {
-    control = el("select");
-    if (field.type === "multi") control.multiple = true;
-    const chosen = new Set(
-      (field.type === "multi" ? value || [] : [value]).map(String),
-    );
-    for (const option of field.options || []) {
-      const opt = el("option", null, option.label ?? option.value ?? option);
-      opt.value = option.value ?? option;
-      if (chosen.has(String(opt.value))) opt.selected = true;
-      control.append(opt);
-    }
-    control.addEventListener("change", () => {
-      const next =
-        field.type === "multi"
-          ? Array.from(control.selectedOptions).map((o) => o.value)
-          : control.value;
-      setOutputSetting(key, field.name, next);
-    });
-  } else if (field.type === "text") {
-    control = textArea(value, field.placeholder || "");
-    control.addEventListener("input", () =>
-      setOutputSetting(key, field.name, control.value),
-    );
-  } else if (field.type === "int" || field.type === "float") {
-    control = numberInput(
-      value === undefined || value === null ? 0 : value,
-      field.min === undefined ? -999999 : field.min,
-      field.max === undefined ? 999999 : field.max,
-      (next) => setOutputSetting(key, field.name, next),
-    );
-  } else if (field.type === "color") {
-    control = el("input");
-    control.type = "color";
-    control.value = /^#[0-9a-f]{6}$/i.test(String(value)) ? value : "#ffffff";
-    control.addEventListener("input", () =>
-      setOutputSetting(key, field.name, control.value),
-    );
-  } else {
-    control = textInput(value, field.placeholder || "", (next) =>
-      setOutputSetting(key, field.name, next),
-    );
-  }
-  return fieldNode(field.label || field.name, control, field.hint || "");
-}
-
 /** 「帮助输出」页签：谁在用、有哪些、各自怎么配。 */
 function renderOutputPanel() {
   const panel = $("output-panel");
@@ -1555,6 +1213,30 @@ async function loadOutputSchemas() {
     }),
   );
   renderOutputPanel();
+}
+
+
+/** 顶部「切换输出方式」下拉：与「帮助输出」页签里的选择是同一份数据。 */
+function renderOutputSwitch() {
+  const select = $("output-switch");
+  if (!select) return;
+  const outputs = model.outputs || [];
+  select.replaceChildren();
+  if (!outputs.length) {
+    select.hidden = true;
+    return;
+  }
+  select.hidden = false;
+  const current = outputSelection();
+  for (const item of outputs) {
+    const opt = el("option", null, item.label || item.key);
+    opt.value = item.key;
+    if (item.key === current) opt.selected = true;
+    select.append(opt);
+  }
+  if (!current && outputs.length) {
+    select.value = outputs[0].key;
+  }
 }
 
 function buildInfoSection() {
@@ -1668,7 +1350,7 @@ function setSwapped(swapped) {
 
 /** 同步左栏页签与左右互换状态；两者都会随配置一起保存。 */
 function renderTabs() {
-  for (const tab of ["content", "text", "button", "output", "canvas"]) {
+  for (const tab of ["content", "output", "canvas"]) {
     $(`tab-btn-${tab}`).classList.toggle("is-active", model.tab === tab);
     $(`tab-${tab}`).classList.toggle("is-hidden", model.tab !== tab);
   }
@@ -2536,9 +2218,8 @@ function renderAll() {
   renderList();
   renderPanel();
   renderCanvasHead();
-  renderTextPanel();
-  renderButtonPanel();
   renderOutputPanel();
+  renderOutputSwitch();
   renderTabs();
 }
 
@@ -2561,9 +2242,8 @@ function hideToast() {
 function bindChrome() {
   $("tab-btn-content").addEventListener("click", () => setTab("content"));
   $("tab-btn-canvas").addEventListener("click", () => setTab("canvas"));
-  $("tab-btn-text").addEventListener("click", () => setTab("text"));
-  $("tab-btn-button").addEventListener("click", () => setTab("button"));
   $("tab-btn-output").addEventListener("click", () => setTab("output"));
+  $("output-switch").addEventListener("change", (event) => setOutputSelection(event.target.value));
   $("btn-swap").addEventListener("click", () => setSwapped(!model.swapped));
   $("search").addEventListener("input", (event) => {
     model.search = event.target.value.trim();

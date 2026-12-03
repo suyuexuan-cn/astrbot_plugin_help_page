@@ -3,16 +3,10 @@
         "description": "帮助指令触发词",
         "type": "list",
         "default": ["帮助", "help", "菜单"],
-        "hint": "第一个是主指令名，其余为别名。例如 帮助 / help / 菜单，修改后需重载插件生效",
+        "hint": "第一个是主指令名，其余为别名。例如 帮助 / help / 菜单。修改后需重载插件生效",
         "items": {
             "type": "string"
         }
-    },
-    "filter_by_permission": {
-        "description": "按发送者权限过滤",
-        "type": "bool",
-        "default": true,
-        "hint": "开启后普通用户看不到管理员专用指令，管理员始终可见全部"
     },
     "block_builtin_help": {
         "description": "屏蔽 AstrBot 自带 /help",
@@ -20,31 +14,17 @@
         "default": true,
         "hint": "开启后 /help 完全由本插件接管，内置 help 指令会被直接禁用；禁用/卸载本插件时自动恢复"
     },
+    "filter_by_permission": {
+        "description": "按发送者权限过滤",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后普通用户看不到管理员专用指令，管理员始终可见全部"
+    },
     "show_builtin_commands": {
         "description": "把 AstrBot 内置指令纳入帮助",
         "type": "bool",
         "default": true,
-        "hint": "开启后内置指令以「AstrBot 内置」分组出现在帮助图里，即使 ignored_plugins 里写着 builtin_commands 也会覆盖它；内置 /help 本身始终不列出"
-    },
-    "show_version": {
-        "description": "显示版本行",
-        "type": "bool",
-        "default": true,
-        "hint": "在标题下方显示 AstrBot 本体版本与 WebUI 版本；读不到 WebUI 版本时只显示本体版本"
-    },
-    "output_mode": {
-        "description": "帮助输出方式",
-        "type": "string",
-        "options": ["image", "both", "text"],
-        "labels": ["图片", "图片文字", "文字"],
-        "default": "image",
-        "hint": "聊天中发送帮助指令时的输出形式：图片=帮助图；图片文字=图和可复制的文字一起发；文字=只发可复制的纯文本。发送「帮助 文本」可临时只看文本"
-    },
-    "button_mode": {
-        "description": "使用可点击按钮（测试功能）",
-        "type": "bool",
-        "default": false,
-        "hint": "仅在部分场景下测试过，且未能正常使用（按钮发送与点击在 QQ 官方侧不稳定）。开启后仅 QQ 官方机器人（qq_official / qq_official_webhook）会尝试直接发按钮；其它平台暂不支持，仍按「帮助输出方式」输出。默认关闭，建议保持关闭"
+        "hint": "开启后内置指令以「AstrBot 内置」分组出现，即使 ignored_plugins 里写着 builtin_commands 也会覆盖它；内置 /help 本身始终不列出"
     },
     "ignored_plugins": {
         "description": "插件黑名单",
@@ -54,34 +34,16 @@
             "astrbot",
             "builtin_commands"
         ],
-        "hint": "名单里的插件既不会出现在帮助图，也不会被 AI 挖掘。已默认排除本插件与 AstrBot 内置插件（astrbot、builtin_commands），避免扫到自己；想让某个内置插件出现，把它的插件名从名单里删掉即可。注意：开启「把 AstrBot 内置指令纳入帮助」时，builtin_commands 会被覆盖而照样展示",
+        "hint": "名单里的插件既不扫描也不挖掘。默认排除本插件与 AstrBot 内置插件；注意「把 AstrBot 内置指令纳入帮助」开启时 builtin_commands 会被覆盖",
         "items": {
             "type": "string"
         }
-    },
-    "font_path": {
-        "description": "帮助图字体文件路径",
-        "type": "string",
-        "default": "",
-        "hint": "留空使用插件内置的荆南圆体，找不到时回退系统字体。例如 C:/Windows/Fonts/msyh.ttc。此项只是兜底，插件页里也能单独设置"
-    },
-    "image_title": {
-        "description": "帮助图默认标题",
-        "type": "string",
-        "default": "功能帮助",
-        "hint": "插件页未单独设置标题时使用"
-    },
-    "image_footer": {
-        "description": "帮助图默认页脚",
-        "type": "string",
-        "default": "",
-        "hint": "留空则不显示。插件页未单独设置页脚时使用"
     },
     "ai_provider": {
         "description": "AI 文案模型",
         "type": "string",
         "default": "",
         "_special": "select_provider",
-        "hint": "用于插件页的说明翻译/润色与未注册功能挖掘；直接下拉选择 AstrBot 已配置的模型，留空使用当前默认对话模型"
+        "hint": "用于插件页的翻译/润色与未注册功能挖掘；下拉选择 AstrBot 已配置的模型，留空使用当前默认对话模型。翻译润色与挖掘只服务插件页本身，因此归插件管理"
     }
 }

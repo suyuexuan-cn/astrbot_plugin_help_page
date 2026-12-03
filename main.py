@@ -30,7 +30,7 @@ from .core.ai import (
     resolve_provider_id,
 )
 from .core.buttons import build_button_chain
-from .core.help_image import Theme, describe_font_source, theme_schema
+from .core.help_image import Theme, theme_schema
 from .core.miner import collect_candidates
 from .core.renderer import (
     build_groups,
@@ -43,7 +43,6 @@ from .helpout import (
     describe,
     discover,
     load_failures,
-    resolve_output,
 )
 from .helpout.sender import dispatch
 from .helpout.service import (
@@ -58,7 +57,6 @@ PLUGIN_NAME = "astrbot_plugin_help_page"
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
 
-_BUTTON_PLATFORMS = frozenset({"qq_official", "qq_official_webhook"})
 """目前仅 QQ 官方机器人（含 webhook）走可点击按钮，其它平台暂不支持。"""
 
 
@@ -239,8 +237,6 @@ class HelpPagePlugin(Star):
         Returns:
             版本行文字；配置里关掉版本行时返回空串。
         """
-        if not self.config.get("show_version", True):
-            return ""
         if self._version_cache is not None:
             return self._version_cache
 
@@ -297,7 +293,7 @@ class HelpPagePlugin(Star):
             return
 
         ctx = await self._build_context(entries, query, event)
-        output = resolve_output(self.outputs, key)
+        output = self._pick_output(key, ctx)
         if output is None:
             yield event.plain_result("没有可用的帮助输出模块，请检查 helpout/ 目录。")
             return
@@ -361,7 +357,6 @@ class HelpPagePlugin(Star):
                 "schema": theme_schema(),
                 "appearance": asdict(self.store.appearance(defaults)),
                 "appearance_base": defaults,
-                "font": describe_font_source(str(self.config.get("font_path") or "")),
                 "options": {
                     "ignored_plugins": sorted(ignored),
                     "filter_by_permission": bool(
@@ -372,7 +367,6 @@ class HelpPagePlugin(Star):
                     "block_builtin_help": bool(
                         self.config.get("block_builtin_help", True)
                     ),
-                    "show_version": bool(self.config.get("show_version", True)),
                     "version": await self._version_text(),
                 },
                 "outputs": describe(self.outputs),
@@ -549,6 +543,27 @@ class HelpPagePlugin(Star):
             }
         )
 
+    def _pick_output(self, key: str, ctx: HelpContext) -> Any:
+        """选出真正能用的输出模块。
+
+        首选页面选中的 key；它声明不可用（例如按钮未启用）时，按注册顺序
+        退到第一个可用模块，避免整条帮助发不出去。
+
+        Args:
+            key: 期望使用的模块 key。
+            ctx: 已构建的上下文，用于询问模块是否可用。
+
+        Returns:
+            选定的模块；一个都没有时返回 None。
+        """
+        first = self.outputs.get(key)
+        if first is not None and first.available(ctx):
+            return first
+        for candidate in self.outputs.values():
+            if candidate.available(ctx):
+                return candidate
+        return first
+
     async def _build_context(
         self,
         entries: list[dict[str, Any]],
@@ -662,45 +677,26 @@ class HelpPagePlugin(Star):
     def _output_mode(self, event: AstrMessageEvent | None = None) -> str:
         """决定本次用哪个输出模块。
 
-        `output_mode` 可以是 helpout/ 下任意已注册模块的 key（第三方模块同样可用），
-        未注册的值回落到 image。开启「使用可点击按钮」且平台受支持时改用 button。
+        选择来自插件页「帮助输出」页签（保存在 help_canvas.json）；没选过则用
+        第一个已注册模块。模块可自行声明不可用（例如按钮模块未启用或平台不支持），
+        这种情况下由主插件跳过它。
 
         Args:
-            event: 当前消息事件；None 表示问「配置里选了什么」。
+            event: 当前消息事件；None 表示问「页面里选了什么」。
 
         Returns:
-            输出模块的 key。
+            输出模块的 key；没有任何模块时返回空串。
         """
-        page_choice = str(
+        chosen = str(
             (self.store.state.get("output") or {}).get("selected") or ""
         ).strip().lower()
-        mode = page_choice or str(
-            self.config.get("output_mode") or "image"
-        ).strip().lower()
-        if mode not in self.outputs:
-            mode = "image" if "image" in self.outputs else next(iter(self.outputs), "")
-        if not _BUTTONS_SUPPORTED or event is None:
-            return mode
-        if (
-            self.config.get("button_mode", False)
-            and str(event.get_platform_name()) in _BUTTON_PLATFORMS
-            and "button" in self.outputs
-        ):
-            return "button"
-        return mode
+        if chosen in self.outputs:
+            return chosen
+        return next(iter(self.outputs), "")
 
     def _appearance_defaults(self) -> dict[str, Any]:
-        """插件配置项提供的兜底外观，插件页未覆盖时生效。"""
-        defaults: dict[str, Any] = {}
-        for key, value in (
-            ("title", self.config.get("image_title")),
-            ("footer", self.config.get("image_footer")),
-            ("font_path", self.config.get("font_path")),
-        ):
-            text = str(value or "").strip()
-            if text:
-                defaults[key] = text
-        return defaults
+        """兜底外观。标题/页脚/字体已归各自输出模块，这里不再读插件配置。"""
+        return {}
 
     async def _collect_entries(
         self,
