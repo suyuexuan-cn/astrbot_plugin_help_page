@@ -20,8 +20,33 @@ DEFAULT_PER_ROW = 3
 
 FALLBACK_TEXT = "当前平台不支持按钮，请发送「帮助 文本」查看可复制的指令列表"
 
-PLATFORMS = frozenset({"qq_official", "qq_official_webhook"})
-"""目前仅这两个适配器真正可用。"""
+NO_BUTTON_PLATFORMS = frozenset(
+    {"aiocqhttp", "weixin_oc", "weixin_official_account", "misskey"}
+)
+"""只会把 ActionRow 降级成一行提示文字的适配器；这些平台直接发文本更清爽。"""
+
+PER_ROW_LIMITS = {
+    "line": 4,
+    "wecom": 6,
+    "wecom_ai_bot": 6,
+}
+"""单行按钮数的平台硬上限，超了平台会直接抛错；未列出的按 DEFAULT_PER_ROW_LIMIT。"""
+
+DEFAULT_PER_ROW_LIMIT = 5
+"""大多数适配器（QQ 官方 / Discord / Telegram / Slack / 飞书 / KOOK / Satori）的上限。"""
+
+MAX_ROWS = 5
+"""平台行数上限；内容占 MAX_ROWS - 1 行，导航永远单独占最后一行。"""
+
+
+def supports(platform: str) -> bool:
+    """当前平台是否值得发按钮；空平台（插件页预览）按支持处理。"""
+    return platform not in NO_BUTTON_PLATFORMS
+
+
+def per_row_limit(platform: str) -> int:
+    """该平台一行的按钮数上限。"""
+    return PER_ROW_LIMITS.get(platform, DEFAULT_PER_ROW_LIMIT)
 
 
 def bucket(entry: dict[str, Any], mode: str) -> str:
@@ -39,20 +64,21 @@ def bucket(entry: dict[str, Any], mode: str) -> str:
     return first
 
 
-def options(state: dict[str, Any]) -> dict[str, Any]:
-    """从设置里读出按钮参数并钳制范围。"""
+def options(state: dict[str, Any], platform: str = "") -> dict[str, Any]:
+    """从设置里读出按钮参数，并按当前平台钳制范围。"""
     raw = state.get("button") or {}
-    per_row = DEFAULT_PER_ROW
+    limit = per_row_limit(platform)
+    per_row = min(DEFAULT_PER_ROW, limit)
     page_size = DEFAULT_PAGE_SIZE
     try:
-        per_row = max(1, min(5, int(raw.get("per_row") or per_row)))
+        per_row = max(1, min(limit, int(raw.get("per_row") or per_row)))
     except (TypeError, ValueError):
         pass
     try:
         page_size = max(1, min(20, int(raw.get("page_size") or page_size)))
     except (TypeError, ValueError):
         pass
-    page_size = min(page_size, per_row * 4)
+    page_size = min(page_size, per_row * (MAX_ROWS - 1))
 
     mode = str(raw.get("mode") or "")
     if mode not in {"group", "flat", "first_char"}:
@@ -93,8 +119,9 @@ def nav_buttons(
             )
         )
     style = opts["nav"]
+    room = opts["per_row"]
     if style == "numbers":
-        capacity = 5 - (1 if back else 0)
+        capacity = room - (1 if back else 0)
         start = max(0, min(page - capacity // 2, pages - capacity))
         for index in range(start, min(pages, start + capacity)):
             nav.append(
@@ -163,17 +190,40 @@ def nav_buttons(
     return nav
 
 
+def _fit(rows: list[Any], nav: list[Any], per_row: int) -> list[Any]:
+    """把导航按钮收紧到一行：放不下就先并进上一行的空位，再放不下就截断。
+
+    LINE 那种一行只有 4 个的上限下，edges 的「首页/上一页/下一页/末页」加「返回」
+    会超出单行；直接拼成一行平台会静默丢按钮，所以先找上一行的空位。
+    """
+    if len(nav) > per_row and rows:
+        last = getattr(rows[-1], "buttons", None) or []
+        room = per_row - len(last)
+        if room > 0:
+            rows[-1] = ActionRow(
+                buttons=[*last, *nav[:room]], fallback_text=FALLBACK_TEXT
+            )
+            nav = nav[room:]
+    if len(nav) > per_row:
+        # 放不下就先牺牲首末页，返回与上下页才是必须的
+        nav = [b for b in nav if b.label not in {"首页", "末页"}] or nav
+    if nav:
+        rows.append(ActionRow(buttons=nav[:per_row]))
+    return rows
+
+
 def build_chain(
     entries: list[dict[str, Any]],
     state: dict[str, Any],
     subtitle: str = "",
     page: int = 0,
     group: str = "",
+    platform: str = "",
 ) -> list[Any] | None:
     """把一页指令排成 ActionRow 键盘。"""
     if not SUPPORTED or not entries:
         return None
-    opts = options(state)
+    opts = options(state, platform)
     mode = opts["mode"]
     names = group_names(entries, mode)
 
@@ -219,7 +269,7 @@ def build_chain(
     back = mode != "flat" and len(names) > 1
     nav = nav_buttons(opts, page, pages, group, back)
     if nav:
-        rows.append(ActionRow(buttons=nav))
+        rows = _fit(rows, nav, opts["per_row"])
 
     header = str(subtitle or "").strip()
     if group:
@@ -258,7 +308,7 @@ def _group_chain(
 
     nav = nav_buttons(opts, page, pages, "", False)
     if nav:
-        rows.append(ActionRow(buttons=nav))
+        rows = _fit(rows, nav, opts["per_row"])
 
     header = str(subtitle or "").strip()
     header = (

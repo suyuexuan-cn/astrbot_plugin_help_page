@@ -62,8 +62,6 @@ BUILTIN_PREVIEW_KEYS = ("image", "text")
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
 
-"""目前仅 QQ 官方机器人（含 webhook）走可点击按钮，其它平台暂不支持。"""
-
 
 def _button_handler(func):
     """AstrBot 支持按钮回调时才注册处理器；旧版本直接返回原方法。"""
@@ -365,7 +363,7 @@ class HelpPagePlugin(Star):
             or build_subtitle("", len(entries))
         )
         chain = self._build_button_chain(
-            entries, text_subtitle, page, str(data.get("g") or "")
+            entries, text_subtitle, page, str(data.get("g") or ""), event
         )
         if chain is not None:
             yield event.chain_result(chain)
@@ -821,11 +819,15 @@ class HelpPagePlugin(Star):
         subtitle: str,
         page: int = 0,
         group: str = "",
+        event: AstrMessageEvent | None = None,
     ) -> list[Any] | None:
         """把一页指令排成 ActionRow 键盘（实现见 helpout/button/build.py）。"""
         from .helpout.button.build import build_chain
 
-        return build_chain(entries, self.store.state, subtitle, page, group)
+        platform = str(event.get_platform_name() or "") if event is not None else ""
+        return build_chain(
+            entries, self.store.state, subtitle, page, group, platform
+        )
 
     async def _dispatch_button_command(
         self, event: AstrMessageEvent, key: str, command: str

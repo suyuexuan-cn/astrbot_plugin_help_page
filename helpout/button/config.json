@@ -7,7 +7,7 @@
       "type": "bool",
       "label": "启用按钮",
       "default": false,
-      "hint": "启用且当前平台受支持时才发按钮。目前仅 QQ 官方机器人（qq_official / qq_official_webhook）支持，且极不稳定"
+      "hint": "启用且当前平台能真渲染按钮时才发。QQ 官方 / Discord / Telegram / Slack / 飞书 / KOOK / Satori / 企业微信 / 钉钉 / LINE 等都支持；OneBot v11（aiocqhttp）、微信公众号、微信个人号、Misskey 只会把按钮降级成一行文字，会自动跳过"
     },
     {
       "name": "mode",

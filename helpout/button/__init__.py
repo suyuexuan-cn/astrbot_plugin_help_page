@@ -1,4 +1,4 @@
-"""可点击按钮输出（测试功能，仅 QQ 官方机器人）。"""
+"""可点击按钮输出（测试功能，按平台能力自动取舍）。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 from ..base import HelpContext, HelpOutput
 from ..parts import ChainPart, Part, TextPart
-from .build import PLATFORMS, build_chain, describe_chain
+from .build import build_chain, describe_chain, supports
 
 
 def _platform_name(event: Any) -> str:
@@ -35,7 +35,9 @@ def _state(ctx: HelpContext) -> dict[str, Any]:
 def chain_for(ctx: HelpContext, page: int = 0, group: str = "") -> list[Any] | None:
     """按模块设置生成一页按钮。"""
     subtitle = str(ctx.setting("subtitle") or "").strip() or ctx.subtitle
-    return build_chain(ctx.entries, _state(ctx), subtitle, page, group)
+    return build_chain(
+        ctx.entries, _state(ctx), subtitle, page, group, _platform_name(ctx.event)
+    )
 
 
 class ButtonOutput(HelpOutput):
@@ -47,10 +49,10 @@ class ButtonOutput(HelpOutput):
     builtin = True
 
     def available(self, ctx: HelpContext) -> bool:
-        """只有启用且平台受支持时才可用。"""
+        """只有启用且平台能真渲染按钮时才可用。"""
         if not ctx.setting("enabled", False):
             return False
-        return _platform_name(ctx.event) in PLATFORMS
+        return supports(_platform_name(ctx.event))
 
     async def send(self, ctx: HelpContext) -> list[Part]:
         """生成按钮消息链；不可用时退回文本。"""
