@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>图片合成 · 更好的帮助</title>
+    <link rel="stylesheet" href="/api/plugins/extensions/astrbot_plugin_help_page/output/page/shared/page.css" />
+  </head>
+  <body>
+    <h1>图片合成</h1>
+    <p class="hint">控制聊天里「图片」输出的渲染；画布配色与排版在主插件页「画布调整」里。</p>
+
+    <div class="card" id="form"></div>
+
+    <div class="card">
+      <div class="toolbar">
+        <button class="primary" id="save" type="button">保存设置</button>
+        <button id="reload" type="button">重新载入</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <button id="preview" type="button">刷新预览</button>
+        <span class="status" id="preview-status"></span>
+      </div>
+      <div class="preview" id="preview"></div>
+    </div>
+
+    <script type="module">
+      import { mountOutputPage } from "/api/plugins/extensions/astrbot_plugin_help_page/output/page/shared/page.js";
+      const app = await mountOutputPage({
+        key: "image",
+        form: document.getElementById("form"),
+        status: document.getElementById("status"),
+        preview: document.getElementById("preview"),
+      });
+      document.getElementById("save").addEventListener("click", () => app.save());
+      document.getElementById("reload").addEventListener("click", () => app.load());
+      document.getElementById("preview").addEventListener("click", () => app.preview());
+    </script>
+  </body>
+</html>

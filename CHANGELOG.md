@@ -2,6 +2,35 @@
 
 本插件的版本变更记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本。
 
+## [2.0.0] - 2026-12-04
+
+本次是结构性重构：把「怎么生成帮助」从主程序里拆成可插拔的输出模块。
+
+### 新增
+
+- **helpout/ 输出模块目录**：每个子文件夹 = 一种输出方式（`__init__.py` + 可选 `config.json` + `page/index.html`），放进去重载插件即可用，删掉即消失，主程序无需改动。
+- **输出模块开发接口**：模块实现 `async def send(ctx) -> list[Part]`，只负责生成内容；主插件统一翻译成 AstrBot 原生结果并发送（`TextPart` / `ImagePart` / `VoicePart` / `VideoPart` / `FilePart` / `ChainPart`），第三方不会因为调错发送接口导致消息发不出去。
+- **输出自带设置与页面**：`config.json` 声明设置项（string/text/int/float/bool/select/multi/color/range），主插件自动存取到 `outputs/<key>.json`；`page/index.html` 由主插件托管在 `/output/page/<key>/` 下。
+- **共享前端 page.js / page.css**：输出页面复用同一套表单渲染、保存与预览逻辑，新模块页面只需十几行。
+- **主页面「帮助输出」分区**：列出已注册模块、是否内置、加载失败原因，并提供「打开设置页」跳转。
+- **新增 Web API**：`/outputs`（列表）、`/output/config`（读写设置）、`/output/page/<path>`（托管页面与共享资源）。
+
+### 变更
+
+- `main.py` 的聊天入口精简为三步：收集条目 → 选输出模块 → 发送；原有的图片/文字/按钮分支全部移入 `helpout/`。
+- `output_mode` 现在接受任意已注册模块的 key（含第三方），未注册时回落到 image。
+- 按钮构建逻辑抽到 `core/buttons.py`，供输出模块与按钮回调共用。
+
+### 开发者文档
+
+- 见 `helpout/README.md`：目录结构、条目数据格式、Part 类型、config.json 字段、页面写法与 API。
+
+### 升级说明
+
+- 装完请**重启 AstrBot**，插件页刷新一次。
+- 旧配置（`output_mode` = image / both / text）继续有效，key 未变。
+- `helpout/` 下的模块会被直接 import 执行，等同于装插件即执行代码，只放信任的内容。
+
 ## [1.9.3] - 2026-11-29
 
 ### 变更

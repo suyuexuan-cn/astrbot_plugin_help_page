@@ -229,6 +229,8 @@ const model = {
   appearanceBase: {},
   font: "",
   options: { ignored_plugins: [], filter_by_permission: true, ai_provider: "" },
+  outputs: [],
+  outputFailures: [],
   search: "",
   selection: new Set(),
   autoPreview: true,
@@ -1369,6 +1371,55 @@ function renderButtonPanel() {
   panel.append(node);
 }
 
+/** 帮助输出分区：列出 helpout/ 里已注册的模块，附页面跳转。 */
+function buildOutputsSection() {
+  const outputs = model.outputs || [];
+  if (!outputs.length) return null;
+
+  const node = el("details", "section");
+  node.open = true;
+  node.append(el("summary", null, "帮助输出"));
+
+  const body = el("div", "section-body");
+  for (const item of outputs) {
+    const row = el("div", "field");
+    const line = el("div", "output-row");
+    line.append(el("strong", null, item.label || item.key));
+    line.append(el("span", "field-hint", item.builtin ? "内置" : "第三方"));
+    if (item.description) {
+      line.append(el("div", "field-hint", item.description));
+    }
+    if (item.page) {
+      const link = el("a", "btn tiny", "打开设置页");
+      link.href = item.page;
+      link.target = "_blank";
+      link.rel = "noopener";
+      line.append(link);
+    }
+    row.append(line);
+    body.append(row);
+  }
+
+  const failures = model.outputFailures || [];
+  if (failures.length) {
+    const warn = el("div", "field-hint");
+    warn.textContent ="有 " + failures.length + " 个输出模块加载失败";
+    warn.style.color = "#c2410c";
+    body.append(warn);
+  }
+
+  body.append(
+    el(
+      "div",
+      "field-hint",
+      "把新文件夹放进插件目录的 helpout/ 下即可增加输出方式；删除文件夹即移除。",
+    ),
+  );
+  node.append(body);
+  return node;
+}
+
+
 function buildInfoSection() {
   const node = el("details", "section");
   node.open = false;
@@ -1457,6 +1508,8 @@ function renderPanel() {
   panel.replaceChildren();
   const paletteSection = buildPaletteSection();
   if (paletteSection) panel.append(paletteSection);
+  const outputsSection = buildOutputsSection();
+  if (outputsSection) panel.append(outputsSection);
   for (const section of model.schema) panel.append(buildSection(section));
   panel.append(buildInfoSection());
 }
@@ -2444,6 +2497,10 @@ async function init() {
   model.appearanceBase = buildAppearanceBase(data.appearance_base || {});
   model.font = data.font || "";
   model.options = { ...model.options, ...(data.options || {}) };
+  model.outputs = Array.isArray(data.outputs) ? data.outputs : [];
+  model.outputFailures = Array.isArray(data.output_failures)
+    ? data.output_failures
+    : [];
   applyState(data.state);
 
   renderAll();

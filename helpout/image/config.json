@@ -1,0 +1,12 @@
+{
+  "title": "图片合成",
+  "fields": [
+    {
+      "name": "note",
+      "type": "string",
+      "label": "备注",
+      "default": "",
+      "hint": "仅本页面使用，可留空"
+    }
+  ]
+}

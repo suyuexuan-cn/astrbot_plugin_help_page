@@ -1,0 +1,12 @@
+{
+  "title": "按钮合成",
+  "fields": [
+    {
+      "name": "note",
+      "type": "string",
+      "label": "备注",
+      "default": "",
+      "hint": "预留字段，目前不影响渲染"
+    }
+  ]
+}

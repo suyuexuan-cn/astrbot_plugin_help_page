@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>文字合成 · 更好的帮助</title>
+    <link rel="stylesheet" href="/api/plugins/extensions/astrbot_plugin_help_page/output/page/shared/page.css" />
+  </head>
+  <body>
+    <h1>文字合成</h1>
+    <p class="hint">控制聊天里「文字」输出的内容；手改整段文本在主插件页「文字调整」里优先级更高。</p>
+
+    <div class="card" id="form"></div>
+
+    <div class="card">
+      <div class="toolbar">
+        <button class="primary" id="save" type="button">保存设置</button>
+        <button id="reload" type="button">重新载入</button>
+        <span class="status" id="status"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <button id="preview" type="button">刷新预览</button>
+        <span class="status" id="preview-status"></span>
+      </div>
+      <div class="preview" id="preview"></div>
+    </div>
+
+    <script type="module">
+      import { mountOutputPage } from "/api/plugins/extensions/astrbot_plugin_help_page/output/page/shared/page.js";
+      const app = await mountOutputPage({
+        key: "text",
+        form: document.getElementById("form"),
+        status: document.getElementById("status"),
+        preview: document.getElementById("preview"),
+      });
+      document.getElementById("save").addEventListener("click", () => app.save());
+      document.getElementById("reload").addEventListener("click", () => app.load());
+      document.getElementById("preview").addEventListener("click", () => app.preview());
+    </script>
+  </body>
+</html>

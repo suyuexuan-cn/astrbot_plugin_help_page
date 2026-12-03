@@ -1,0 +1,12 @@
+{
+  "title": "文字合成",
+  "fields": [
+    {
+      "name": "prefix",
+      "type": "string",
+      "label": "开头附言",
+      "default": "",
+      "hint": "留空表示不加；会加在整段文字最前面"
+    }
+  ]
+}

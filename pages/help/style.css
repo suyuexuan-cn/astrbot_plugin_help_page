@@ -861,3 +861,13 @@ textarea {
     border-top: 1px solid var(--border);
   }
 }
+
+.output-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.output-row strong { font-size: 13px; }

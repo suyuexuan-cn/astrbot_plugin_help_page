@@ -2,11 +2,8 @@ from __future__ import annotations
 
 import base64
 import re
-import time
 from dataclasses import asdict, replace
-from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from astrbot.api import AstrBotConfig
 from astrbot.api.event import AstrMessageEvent, filter
@@ -25,7 +22,6 @@ from astrbot.core.config.default import VERSION
 from astrbot.core.dashboard_assets import get_dashboard_version
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.star_handler import star_handlers_registry
-from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 from .core.ai import (
     AIUnavailableError,
@@ -33,31 +29,34 @@ from .core.ai import (
     polish_entries,
     resolve_provider_id,
 )
+from .core.buttons import build_button_chain
 from .core.help_image import Theme, describe_font_source, theme_schema
 from .core.miner import collect_candidates
 from .core.renderer import (
     build_groups,
     build_subtitle,
-    build_text,
-    render_help_png,
-    render_help_png_bytes,
 )
 from .core.scanner import merge_entries, permission_visible, scan_entries
-from .core.store import HelpStore, merge_appearance, normalize_state
+from .core.store import HelpStore, normalize_state
+from .helpout import (
+    HelpContext,
+    describe,
+    discover,
+    load_failures,
+    resolve_output,
+)
+from .helpout.sender import dispatch
+from .helpout.service import (
+    save_settings,
+    schema_payload,
+    serve_page,
+    serve_shared,
+)
 
 PLUGIN_NAME = "astrbot_plugin_help_page"
 
-CACHE_KEEP = 20
-"""帮助图缓存目录保留的文件数量。"""
-
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
-
-BUTTON_PAGE_SIZE = 12
-"""按钮模式每个分组页展示的指令数（3 列 × 4 行，另留一行放导航）。"""
-
-BUTTON_PER_ROW = 3
-"""按钮模式每行放几个按钮；3 列比 5 列更不容易挤掉标签。"""
 
 _BUTTON_PLATFORMS = frozenset({"qq_official", "qq_official_webhook"})
 """目前仅 QQ 官方机器人（含 webhook）走可点击按钮，其它平台暂不支持。"""
@@ -109,6 +108,7 @@ class HelpPagePlugin(Star):
         self._version_cache: str | None = None
         self._builtin_help_original: bool | None = None
         self._apply_builtin_help_block()
+        self.outputs = discover()
 
         self.context.register_web_api(
             f"/{PLUGIN_NAME}/state",
@@ -145,6 +145,24 @@ class HelpPagePlugin(Star):
             self.api_ai_mine,
             ["POST"],
             "AI 挖掘未注册但可直接使用的功能",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/outputs",
+            self.api_outputs,
+            ["GET"],
+            "列出已注册的帮助输出模块",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/output/config",
+            self.api_output_config,
+            ["POST"],
+            "读写某个输出模块的设置",
+        )
+        self.context.register_web_api(
+            f"/{PLUGIN_NAME}/output/page/<path:asset>",
+            self.api_output_page,
+            ["GET"],
+            "托管输出模块自带的页面与静态资源",
         )
 
     def _apply_command_names(self, names: list) -> None:
@@ -258,16 +276,16 @@ class HelpPagePlugin(Star):
     async def help_command(self, event: AstrMessageEvent, query: str = ""):
         """查看插件功能帮助，发送「帮助 关键词」可按插件名或指令筛选。
 
-        输出形式由配置项 `output_mode` 决定：图片、纯文本或两者都发；
-        发送「帮助 文本」可临时只看纯文本，方便直接复制指令。
+        主插件只做三件事：收集条目、挑输出模块、发送结果；
+        具体怎么生成由 helpout/ 下的模块负责。
         """
         event.stop_event()
 
         query = query.strip()
-        mode = self._output_mode(event)
+        key = self._output_mode(event)
         if query.lower() in _TEXT_ONLY_TRIGGERS:
             query = ""
-            mode = "text"
+            key = "text"
 
         entries = await self._collect_entries(self.store.state, query, event)
         if not entries:
@@ -278,53 +296,19 @@ class HelpPagePlugin(Star):
             )
             return
 
-        groups = build_groups(entries, self.store.state)
-        subtitle = build_subtitle(query, len(entries))
-        theme = await self._with_version(
-            self.store.appearance(self._appearance_defaults())
-        )
-        text_options = self.store.state.get("text") or {}
-        text_subtitle = str(text_options.get("subtitle") or "").strip() or subtitle
-        text_output = self._render_text(
-            groups,
-            text_subtitle,
-            text_options,
-            theme.feature_mark,
-            theme.version_text,
-        )
-
-        if mode == "text":
-            yield event.plain_result(text_output)
+        ctx = await self._build_context(entries, query, event)
+        output = resolve_output(self.outputs, key)
+        if output is None:
+            yield event.plain_result("没有可用的帮助输出模块，请检查 helpout/ 目录。")
             return
-        if mode == "button":
-            chain = self._build_button_chain(
-                self._button_entries(entries), text_subtitle, 0
-            )
-            if chain is None:
-                yield event.plain_result(text_output)
-            else:
-                yield event.chain_result(chain)
-            return
-        if mode == "both":
-            # 文本先直发：两次 yield 会被其它插件的 stop_event 截断，图片就发不出去
-            try:
-                await event.send(event.plain_result(text_output))
-            except Exception as e:  # noqa: BLE001 - 文本发送失败不应阻断帮助图
-                self.logger.warning(f"帮助文本发送失败: {e}")
 
         try:
-            path = await render_help_png(
-                groups,
-                theme,
-                self._new_image_path(),
-                subtitle,
-            )
-        except Exception as e:  # noqa: BLE001 - 合成可能因字体/参数异常失败，统一降级为文本
-            self.logger.warning(f"帮助图合成失败，改用文本输出: {e}")
-            if mode != "both":
-                yield event.plain_result(text_output)
+            parts = await output.send(ctx)
+        except Exception as exc:  # noqa: BLE001 - 第三方输出出错不应让插件崩掉
+            self.logger.error(f"输出模块 {output.key} 执行失败: {exc}")
+            yield event.plain_result(f"帮助输出失败：{exc}")
             return
-        yield event.image_result(str(path))
+        await dispatch(event, parts)
 
     # ------------------------------------------------------------------ 按钮回调
 
@@ -391,6 +375,8 @@ class HelpPagePlugin(Star):
                     "show_version": bool(self.config.get("show_version", True)),
                     "version": await self._version_text(),
                 },
+                "outputs": describe(self.outputs),
+                "output_failures": load_failures(),
             }
         )
 
@@ -408,7 +394,7 @@ class HelpPagePlugin(Star):
         return json_response({"saved": True, "state": self.store.state})
 
     async def api_preview(self):
-        """按页面当前（可能未保存的）配置实时合成一张帮助图。"""
+        """按页面当前配置生成预览：图片与文字一起返回。"""
         payload = await request.json(default={})
         if not isinstance(payload, dict):
             return error_response("请求体必须是 JSON 对象", status_code=400)
@@ -418,38 +404,39 @@ class HelpPagePlugin(Star):
         if not entries:
             return error_response("当前没有任何条目可以预览", status_code=400)
 
-        groups = build_groups(entries, state)
-        subtitle = build_subtitle("", len(entries))
-        appearance = await self._with_version(
-            merge_appearance(self._appearance_defaults(), state.get("appearance"))
-        )
-        try:
-            data = await render_help_png_bytes(groups, appearance, subtitle)
-        except Exception as e:  # noqa: BLE001 - 参数越界或字体缺失都可能抛错，统一回给页面
-            self.logger.error(f"预览合成失败: {e}")
-            return error_response(f"预览合成失败：{e}", status_code=500)
+        ctx = await self._build_context(entries, "", None, state=state)
+        image = ""
+        text = ""
+        auto_text = ""
+        for key in ("image", "both", "text"):
+            output = self.outputs.get(key)
+            if output is None:
+                continue
+            try:
+                data = await output.preview(ctx)
+            except Exception as exc:  # noqa: BLE001 - 预览失败交给页面提示，不整体 500
+                self.logger.error(f"预览 {key} 失败: {exc}")
+                continue
+            raw = data.get("image_bytes")
+            if raw and not image:
+                image = "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+            if data.get("text") and not text:
+                text = str(data["text"])
+            if data.get("auto_text") and not auto_text:
+                auto_text = str(data["auto_text"])
 
-        text_options = state.get("text") or {}
-        text_subtitle = str(text_options.get("subtitle") or "").strip() or subtitle
-        auto_text = self._render_text(
-            groups,
-            text_subtitle,
-            {key: value for key, value in text_options.items() if key != "body"},
-            appearance.feature_mark,
-            appearance.version_text,
-        )
-        body = str(text_options.get("body") or "")
-        text = body if body.strip() else auto_text
+        if not image and not text:
+            return error_response("预览生成失败：所有输出模块都未返回内容", status_code=500)
+
         return json_response(
             {
-                "image": "data:image/png;base64,"
-                + base64.b64encode(data).decode("ascii"),
-                "bytes": len(data),
+                "image": image,
+                "bytes": len(image),
                 "count": len(entries),
-                "groups": len(groups),
-                "subtitle": subtitle,
+                "groups": len(ctx.groups),
+                "subtitle": ctx.subtitle,
                 "text": text,
-                "auto_text": auto_text,
+                "auto_text": auto_text or text,
             }
         )
 
@@ -562,6 +549,80 @@ class HelpPagePlugin(Star):
             }
         )
 
+    async def _build_context(
+        self,
+        entries: list[dict[str, Any]],
+        query: str = "",
+        event: AstrMessageEvent | None = None,
+        state: dict[str, Any] | None = None,
+    ) -> HelpContext:
+        """把条目、主题与页面设置打包成输出模块的上下文。
+
+        Args:
+            entries: 已过滤排序的条目。
+            query: 聊天里的关键词。
+            event: 当前消息事件，预览时为 None。
+            state: 页面提交的配置，缺省用已保存的配置。
+
+        Returns:
+            交给输出模块的 HelpContext。
+        """
+        current = state if state is not None else self.store.state
+        groups = build_groups(entries, current)
+        subtitle = build_subtitle(query, len(entries))
+        theme = await self._with_version(
+            self.store.appearance(self._appearance_defaults())
+        )
+        return HelpContext(
+            entries=entries,
+            groups=groups,
+            subtitle=subtitle,
+            query=query,
+            state=current,
+            theme=theme,
+            version_text=theme.version_text,
+        )
+
+    async def api_outputs(self):
+        """列出全部输出模块及其页面地址。"""
+        return json_response(
+            {
+                "outputs": describe(self.outputs),
+                "failures": load_failures(),
+                "current": self._output_mode(None),
+            }
+        )
+
+    async def api_output_config(self):
+        """读写某个输出模块的 config.json 设置。"""
+        payload = await request.json(default={})
+        if not isinstance(payload, dict):
+            return error_response("请求体必须是 JSON 对象", status_code=400)
+        key = str(payload.get("key") or "").strip()
+        output = self.outputs.get(key)
+        if output is None:
+            return error_response("没有这个输出模块", status_code=404)
+        if payload.get("values") is None:
+            return json_response(schema_payload(output))
+        saved = save_settings(output, payload["values"])
+        return json_response({"saved": True, "key": key, "values": saved})
+
+    async def api_output_page(self, asset: str = ""):
+        """托管输出页面。
+
+        路径形如 `<key>/<文件>`；`shared/<文件>` 指向插件自带的公共页面资源，
+        供各输出页面共用同一份设置界面代码。
+        """
+        parts = (asset or "").split("/", 1)
+        key = parts[0]
+        rest = parts[1] if len(parts) > 1 else "index.html"
+        if key == "shared":
+            return await serve_shared(rest)
+        output = self.outputs.get(key)
+        if output is None:
+            return error_response("没有这个输出模块", status_code=404)
+        return await serve_page(output, rest)
+
     # ------------------------------------------------------------------ 内部工具
 
     def _ignored_plugins(self) -> set[str]:
@@ -590,19 +651,26 @@ class HelpPagePlugin(Star):
         return bool(self.config.get("show_builtin_commands", True))
 
     def _output_mode(self, event: AstrMessageEvent | None = None) -> str:
-        """帮助输出方式：image / both / text；按钮由「使用可点击按钮」单独控制。
+        """决定本次用哪个输出模块。
 
-        开关打开且当前平台在支持名单里时走按钮模式；旧配置里的
-        button_for_qq_official 仍按 QQ 官方平台兼容处理。
+        `output_mode` 可以是 helpout/ 下任意已注册模块的 key（第三方模块同样可用），
+        未注册的值回落到 image。开启「使用可点击按钮」且平台受支持时改用 button。
+
+        Args:
+            event: 当前消息事件；None 表示问「配置里选了什么」。
+
+        Returns:
+            输出模块的 key。
         """
         mode = str(self.config.get("output_mode") or "image").strip().lower()
-        if mode not in {"image", "both", "text"}:
-            mode = "image"
+        if mode not in self.outputs:
+            mode = "image" if "image" in self.outputs else next(iter(self.outputs), "")
         if not _BUTTONS_SUPPORTED or event is None:
             return mode
         if (
             self.config.get("button_mode", False)
             and str(event.get_platform_name()) in _BUTTON_PLATFORMS
+            and "button" in self.outputs
         ):
             return "button"
         return mode
@@ -684,216 +752,6 @@ class HelpPagePlugin(Star):
                     return str(filter_ref.command_name or "")
         return ""
 
-    @staticmethod
-    def _render_text(
-        groups: list[dict[str, Any]],
-        subtitle: str,
-        options: dict[str, Any],
-        feature_mark: str,
-        version_text: str,
-    ) -> str:
-        """文字输出：页内自由编辑过就直接用它，否则按条目自动生成。"""
-        body = str(options.get("body") or "")
-        if body.strip():
-            return body
-        text = build_text(
-            groups,
-            subtitle,
-            options.get("show_group_header", True),
-            feature_mark,
-            version_text,
-            options.get("show_version", True),
-            options.get("show_description", True),
-            options.get("show_alias", True),
-        )
-        title = str(options.get("title") or "").strip()
-        return f"{title}\n{text}" if title else text
-
-    def _button_options(self) -> dict[str, Any]:
-        """按钮菜单的页内设置：分组首页、每页条数、每行按钮数、提示文字。"""
-        raw = self.store.state.get("button") or {}
-        per_row = 3
-        page_size = BUTTON_PAGE_SIZE
-        try:
-            per_row = max(1, min(5, int(raw.get("per_row") or per_row)))
-        except (TypeError, ValueError):
-            pass
-        try:
-            page_size = max(1, min(20, int(raw.get("page_size") or page_size)))
-        except (TypeError, ValueError):
-            pass
-        page_size = min(page_size, per_row * 4)
-        mode = str(raw.get("mode") or "")
-        if mode not in {"group", "flat", "first_char"}:
-            mode = "flat" if raw.get("group_first") is False else "group"
-        nav = str(raw.get("nav") or "")
-        if nav not in {"step", "edges", "numbers"}:
-            nav = "step"
-        return {
-            "group_first": mode != "flat",
-            "mode": mode,
-            "nav": nav,
-            "per_row": per_row,
-            "page_size": page_size,
-            "hint": str(raw.get("hint") or "").strip()
-            or "点击下方按钮直接执行指令。",
-        }
-
-    @staticmethod
-    def _button_label(entry: dict[str, Any]) -> str:
-        """按钮文字直接用插件页「指令」里设置的显示名；太长请在页内改短。"""
-        return str(entry.get("command") or "").strip()
-
-    @staticmethod
-    def _button_groups(
-        entries: list[dict[str, Any]], mode: str = "group"
-    ) -> list[str]:
-        """按条目顺序收集分组键：group=帮助分组，first_char=指令首字。"""
-        names: list[str] = []
-        for entry in entries:
-            name = _button_bucket(entry, mode)
-            if name not in names:
-                names.append(name)
-        return names
-
-    def _nav_buttons(
-        self,
-        options: dict[str, Any],
-        page: int,
-        pages: int,
-        group: str,
-        back: bool,
-    ) -> list[Any]:
-        """翻页按钮：step=上/下页，edges=首页末页+上下，numbers=页码。"""
-        nav: list[Any] = []
-        if back:
-            nav.append(
-                Button(
-                    id="help_page:nav:back",
-                    label="返回",
-                    action=Button.CallbackAction(data={"g": ""}),
-                )
-            )
-        nav_style = options["nav"]
-        if nav_style == "numbers":
-            capacity = 5 - (1 if back else 0)
-            start = max(0, min(page - capacity // 2, pages - capacity))
-            end = min(pages, start + capacity)
-            for index in range(start, end):
-                nav.append(
-                    Button(
-                        id=f"help_page:page:{index}",
-                        label=str(index + 1),
-                        action=Button.CallbackAction(data={"g": group, "p": index}),
-                        style=(
-                            Button.Style.PRIMARY
-                            if index == page
-                            else Button.Style.DEFAULT
-                        ),
-                    )
-                )
-            return nav
-        if nav_style == "edges":
-            if page > 0:
-                nav.append(
-                    Button(
-                        id="help_page:nav:first",
-                        label="首页",
-                        action=Button.CallbackAction(data={"g": group, "p": 0}),
-                    )
-                )
-                nav.append(
-                    Button(
-                        id="help_page:nav:prev",
-                        label="上一页",
-                        action=Button.CallbackAction(data={"g": group, "p": page - 1}),
-                        style=Button.Style.PRIMARY,
-                    )
-                )
-            if page < pages - 1:
-                nav.append(
-                    Button(
-                        id="help_page:nav:next",
-                        label="下一页",
-                        action=Button.CallbackAction(data={"g": group, "p": page + 1}),
-                        style=Button.Style.PRIMARY,
-                    )
-                )
-                nav.append(
-                    Button(
-                        id="help_page:nav:last",
-                        label="末页",
-                        action=Button.CallbackAction(data={"g": group, "p": pages - 1}),
-                    )
-                )
-            return nav
-        if page > 0:
-            nav.append(
-                Button(
-                    id="help_page:nav:prev",
-                    label="上一页",
-                    action=Button.CallbackAction(data={"g": group, "p": page - 1}),
-                    style=Button.Style.PRIMARY,
-                )
-            )
-        if page < pages - 1:
-            nav.append(
-                Button(
-                    id="help_page:nav:next",
-                    label="下一页",
-                    action=Button.CallbackAction(data={"g": group, "p": page + 1}),
-                    style=Button.Style.PRIMARY,
-                )
-            )
-        return nav
-
-    def _build_group_chain(
-        self,
-        names: list[str],
-        subtitle: str,
-        page: int,
-    ) -> list[Any] | None:
-        """分组索引页：每个分组一个按钮，点进去看该组指令。"""
-        if not _BUTTONS_SUPPORTED or not names:
-            return None
-        options = self._button_options()
-        page_size = options["page_size"]
-        pages = max(1, (len(names) + page_size - 1) // page_size)
-        page = max(0, min(page, pages - 1))
-        start = page * page_size
-        chunk = names[start : start + page_size]
-
-        rows: list[Any] = []
-        for offset in range(0, len(chunk), options["per_row"]):
-            buttons = [
-                Button(
-                    id=f"help_page:group:{start + offset + i}",
-                    label=name,
-                    action=Button.CallbackAction(data={"g": name}),
-                )
-                for i, name in enumerate(chunk[offset : offset + options["per_row"]])
-            ]
-            if buttons:
-                rows.append(
-                    ActionRow(
-                        buttons=buttons,
-                        fallback_text="当前平台不支持按钮，请发送「帮助 文本」查看可复制的指令列表",
-                    )
-                )
-        if not rows:
-            return None
-
-        nav = self._nav_buttons(options, page, pages, "", False)
-        if nav:
-            rows.append(ActionRow(buttons=nav))
-
-        header = str(subtitle or "").strip()
-        if pages > 1:
-            header = f"{header} · 选择分组（第 {page + 1}/{pages} 页）"
-        else:
-            header = f"{header} · 选择分组"
-        return [Plain(f"{header}\n{options['hint']}"), *rows]
-
     def _build_button_chain(
         self,
         entries: list[dict[str, Any]],
@@ -901,72 +759,8 @@ class HelpPagePlugin(Star):
         page: int = 0,
         group: str = "",
     ) -> list[Any] | None:
-        """把一页指令排成 ActionRow 键盘；只有一个分组时直接进指令页。"""
-        if not _BUTTONS_SUPPORTED or not entries:
-            return None
-        options = self._button_options()
-        mode = options["mode"]
-        names = self._button_groups(entries, mode)
-        page_size = options["page_size"]
-        per_row = options["per_row"]
-
-        if mode != "flat":
-            if not group:
-                if len(names) > 1:
-                    return self._build_group_chain(names, subtitle, page)
-                group = names[0]
-            group_entries = [
-                entry for entry in entries if _button_bucket(entry, mode) == group
-            ]
-        else:
-            group = ""
-            group_entries = entries
-
-        pages = max(1, (len(group_entries) + page_size - 1) // page_size)
-        page = max(0, min(page, pages - 1))
-        start = page * page_size
-        chunk = group_entries[start : start + page_size]
-
-        rows: list[Any] = []
-        for offset in range(0, len(chunk), per_row):
-            buttons = []
-            for index, entry in enumerate(chunk[offset : offset + per_row], start + offset):
-                command = str(entry.get("command") or "").strip()
-                if not command:
-                    continue
-                buttons.append(
-                    Button(
-                        id=f"help_page:run:{index}",
-                        label=self._button_label(entry),
-                        action=Button.CallbackAction(
-                            data={
-                                "key": str(entry.get("key") or ""),
-                                "command": command,
-                            }
-                        ),
-                    )
-                )
-            if buttons:
-                rows.append(
-                    ActionRow(
-                        buttons=buttons,
-                        fallback_text="当前平台不支持按钮，请发送「帮助 文本」查看可复制的指令列表",
-                    )
-                )
-        if not rows:
-            return None
-
-        back = mode != "flat" and len(names) > 1
-        nav = self._nav_buttons(options, page, pages, group, back)
-        if nav:
-            rows.append(ActionRow(buttons=nav))
-
-        header = str(subtitle or "").strip()
-        if group:
-            header = f"{header} · {group}"
-        if pages > 1:
-            header = f"{header}（第 {page + 1}/{pages} 页）"
-        return [Plain(f"{header}\n{options['hint']}"), *rows]
+        """把一页指令排成 ActionRow 键盘（实现见 core.buttons）。"""
+        return build_button_chain(entries, self.store.state, subtitle, page, group)
 
     async def _dispatch_button_command(
         self, event: AstrMessageEvent, key: str, command: str
@@ -997,46 +791,6 @@ class HelpPagePlugin(Star):
             self.logger.warning(f"按钮指令重放失败: {e}")
             return False
         return True
-
-    def _new_image_path(self) -> Path:
-        """为本次帮助图分配一个缓存文件路径，并清理过期文件。"""
-        directory = Path(get_astrbot_plugin_data_path()) / PLUGIN_NAME / "cache"
-        directory.mkdir(parents=True, exist_ok=True)
-        self._prune_cache(directory)
-        return directory / f"help_{int(time.time() * 1000)}_{uuid4().hex[:6]}.png"
-
-    @staticmethod
-    def _prune_cache(directory: Path, keep: int = CACHE_KEEP) -> None:
-        """只保留最近生成的若干张帮助图，避免缓存目录无限增长。"""
-        try:
-            files = sorted(
-                directory.glob("help_*.png"),
-                key=lambda item: item.stat().st_mtime,
-                reverse=True,
-            )
-        except OSError:
-            return
-        for stale in files[keep:]:
-            try:
-                stale.unlink()
-            except OSError:
-                pass
-
-
-def _button_bucket(entry: dict[str, Any], mode: str) -> str:
-    """按钮分组键：group 用帮助分组，first_char 用指令首字（数字归 #）。"""
-    if mode != "first_char":
-        return str(entry.get("group") or "其他")
-    command = str(entry.get("command") or "").strip()
-    if not command:
-        return "#"
-    first = command[0]
-    if first.isdigit():
-        return "#"
-    if first.isascii() and first.isalpha():
-        return first.upper()
-    return first
-
 
 def _matches(entry: dict[str, Any], keyword: str) -> bool:
     """判断条目是否命中搜索关键词。"""
