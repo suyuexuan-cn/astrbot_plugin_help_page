@@ -6,9 +6,7 @@ from typing import Any
 
 from ..base import HelpContext, HelpOutput
 from ..parts import ChainPart, Part, TextPart
-
-BUTTON_PLATFORMS = frozenset({"qq_official", "qq_official_webhook"})
-"""目前仅这两个适配器真正可用。"""
+from .build import PLATFORMS, build_chain
 
 
 def _platform_name(event: Any) -> str:
@@ -21,9 +19,9 @@ def _platform_name(event: Any) -> str:
         return ""
 
 
-def _options(ctx: HelpContext) -> dict[str, Any]:
-    """把模块设置转成 core.buttons 需要的形式。"""
-    state = {
+def _state(ctx: HelpContext) -> dict[str, Any]:
+    """把模块设置包成 build_chain 需要的 state 形状。"""
+    return {
         "button": {
             "mode": ctx.setting("mode", "group"),
             "nav": ctx.setting("nav", "step"),
@@ -32,23 +30,12 @@ def _options(ctx: HelpContext) -> dict[str, Any]:
             "hint": ctx.setting("hint", ""),
         }
     }
-    return state
 
 
-def build_chain(
-    ctx: HelpContext, page: int = 0, group: str = ""
-) -> list[Any] | None:
+def chain_for(ctx: HelpContext, page: int = 0, group: str = "") -> list[Any] | None:
     """按模块设置生成一页按钮。"""
-    from ...core.buttons import build_button_chain
-
     subtitle = str(ctx.setting("subtitle") or "").strip() or ctx.subtitle
-    return build_button_chain(
-        entries=ctx.entries,
-        state=_options(ctx),
-        subtitle=subtitle,
-        page=page,
-        group=group,
-    )
+    return build_chain(ctx.entries, _state(ctx), subtitle, page, group)
 
 
 class ButtonOutput(HelpOutput):
@@ -63,20 +50,20 @@ class ButtonOutput(HelpOutput):
         """只有启用且平台受支持时才可用。"""
         if not ctx.setting("enabled", False):
             return False
-        return _platform_name(ctx.event) in BUTTON_PLATFORMS
+        return _platform_name(ctx.event) in PLATFORMS
 
     async def send(self, ctx: HelpContext) -> list[Part]:
         """生成按钮消息链；不可用时退回文本。"""
         from ..text import render
 
-        chain = build_chain(ctx)
+        chain = chain_for(ctx)
         if chain is None:
             return [TextPart(render(ctx))]
         return [ChainPart(chain)]
 
     async def preview(self, ctx: HelpContext) -> dict[str, Any]:
-        """按钮没有图片预览，返回文字说明即可。"""
-        rows = build_chain(ctx) or []
+        """按钮没有图片预览，返回说明。"""
+        rows = chain_for(ctx) or []
         return {"text": f"按钮预览：{len(rows)} 个消息段（仅实际发送时可见）"}
 
 

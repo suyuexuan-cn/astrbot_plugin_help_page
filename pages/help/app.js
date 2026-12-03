@@ -213,8 +213,7 @@ const model = {
     overrides: {},
     custom: [],
     appearance: {},
-    text: {},
-    button: {},
+    output: {},
     groups: {},
     order: [],
     ui: {},
@@ -262,8 +261,7 @@ function applyState(raw) {
       source.appearance && typeof source.appearance === "object"
         ? source.appearance
         : {},
-    text: source.text && typeof source.text === "object" ? source.text : {},
-    button: source.button && typeof source.button === "object" ? source.button : {},
+    output: source.output && typeof source.output === "object" ? source.output : {},
     groups:
       source.groups && typeof source.groups === "object" ? source.groups : {},
     order: Array.isArray(source.order) ? source.order.slice() : [],
@@ -275,9 +273,11 @@ function applyState(raw) {
         ? source.mine_meta
         : {},
   };
-  model.tab = ["content", "output", "canvas"].includes(ui.tab)
+  model.tab = ["content", "status", "canvas"].includes(ui.tab)
     ? ui.tab
-    : "content";
+    : String(ui.tab || "").startsWith("output:")
+      ? ui.tab
+      : "content";
   model.swapped = ui.swapped === true;
 }
 
@@ -1107,6 +1107,7 @@ function appearanceValue(name) {
 /** 页签顶部的两项固定文字：名字、副标题，改完即时进预览。 */
 function renderCanvasHead() {
   const head = $("canvas-head");
+  if (!head) return;
   head.replaceChildren();
   for (const [name, label, placeholder] of [
     ["title", "名字", ""],
@@ -1123,122 +1124,305 @@ function renderCanvasHead() {
   }
 }
 
-/** 「帮助输出」页签：谁在用、有哪些、各自怎么配。 */
-function renderOutputPanel() {
-  const panel = $("output-panel");
+/** 输出配置段：enabled（勾选的模块）+ settings（每个模块自己的值）。 */
+function outputState() {
+  model.state.output = model.state.output || {};
+  return model.state.output;
+}
+
+/** 当前勾选的输出模块列表（顺序即发送顺序）。 */
+function outputSelection() {
+  const state = outputState();
+  const list = state.enabled;
+  if (Array.isArray(list)) return list.slice();
+  const legacy = String(state.selected || "");
+  return legacy ? [legacy] : [];
+}
+
+function isOutputEnabled(key) {
+  return outputSelection().includes(key);
+}
+
+/** 勾选/取消一个输出模块；勾几个就发几个。 */
+function toggleOutput(key, checked) {
+  const current = outputSelection();
+  const next = checked
+    ? (current.includes(key) ? current : [...current, key])
+    : current.filter((item) => item !== key);
+  outputState().enabled = next;
+  delete outputState().selected;
+  markDirty();
+  if (String(model.tab).startsWith("output:")) renderModuleView();
+  renderRailCounts();
+  renderPreviewLabel();
+  schedulePreview();
+}
+
+function outputSettings(key) {
+  const all = outputState().settings || {};
+  return all[key] || {};
+}
+
+function setOutputSetting(key, name, value) {
+  const state = outputState();
+  state.settings = state.settings || {};
+  state.settings[key] = state.settings[key] || {};
+  state.settings[key][name] = value;
+  markDirty();
+  schedulePreview();
+}
+
+/** 按 config.json 的字段类型渲染一个控件。 */
+function outputFieldNode(key, field) {
+  const saved = outputSettings(key);
+  const value = saved[field.name] !== undefined ? saved[field.name] : field.default;
+  let control;
+
+  if (field.type === "bool") {
+    control = checkbox(Boolean(value), (checked) =>
+      setOutputSetting(key, field.name, checked),
+    );
+  } else if (field.type === "select" || field.type === "multi") {
+    control = el("select");
+    if (field.type === "multi") control.multiple = true;
+    const chosen = new Set(
+      (field.type === "multi" ? value || [] : [value]).map(String),
+    );
+    for (const option of field.options || []) {
+      const opt = el("option", null, option.label ?? option.value ?? option);
+      opt.value = option.value ?? option;
+      if (chosen.has(String(opt.value))) opt.selected = true;
+      control.append(opt);
+    }
+    control.addEventListener("change", () => {
+      const next =
+        field.type === "multi"
+          ? Array.from(control.selectedOptions).map((o) => o.value)
+          : control.value;
+      setOutputSetting(key, field.name, next);
+    });
+  } else if (field.type === "text") {
+    control = textArea(value, field.placeholder || "");
+    control.addEventListener("input", () =>
+      setOutputSetting(key, field.name, control.value),
+    );
+  } else if (field.type === "int" || field.type === "float") {
+    control = numberInput(
+      value === undefined || value === null ? 0 : value,
+      field.min === undefined ? -999999 : field.min,
+      field.max === undefined ? 999999 : field.max,
+      (next) => setOutputSetting(key, field.name, next),
+    );
+  } else if (field.type === "color") {
+    control = el("input");
+    control.type = "color";
+    control.value = /^#[0-9a-f]{6}$/i.test(String(value)) ? value : "#ffffff";
+    control.addEventListener("input", () =>
+      setOutputSetting(key, field.name, control.value),
+    );
+  } else {
+    control = textInput(value, field.placeholder || "", (next) =>
+      setOutputSetting(key, field.name, next),
+    );
+  }
+  return fieldNode(field.label || field.name, control, field.hint || "");
+}
+
+/** 「输出」页：每个模块一张卡片，勾选框控制是否发送，可多选。 */
+/** 左侧导航上的数量角标。 */
+/** 各输出模块的导航图标。 */
+const OUTPUT_ICONS = {
+  image: "◈",
+  text: "≡",
+  button: "▤",
+};
+
+/** 左栏导航：条目、状态，然后是每个输出模块自己的入口。 */
+function renderRailCounts() {
+  const count = $("rail-entry-count");
+  if (count) count.textContent = String(orderedEntries().length);
+
+  const box = $("rail-outputs");
+  if (!box) return;
+  box.replaceChildren();
+  for (const item of model.outputs || []) {
+    const btn = el("button", "rail-item");
+    btn.type = "button";
+    btn.append(el("span", "rail-icon", OUTPUT_ICONS[item.key] || "◇"));
+    btn.append(el("span", "rail-label", item.label || item.key));
+    if (isOutputEnabled(item.key)) {
+      const dot = el("span", "rail-count", "✓");
+      btn.append(dot);
+    }
+    if (model.tab === `output:${item.key}`) btn.classList.add("is-active");
+    btn.addEventListener("click", () => setTab(`output:${item.key}`));
+    box.append(btn);
+  }
+}
+
+/** 预览区底部显示当前走哪个输出。 */
+function renderPreviewLabel() {
+  const node = $("preview-output");
+  if (!node) return;
+  const keys = outputSelection();
+  if (!keys.length) {
+    node.textContent = "输出：未勾选（发送时回落到第一个）";
+    return;
+  }
+  const labels = keys.map((k) => {
+    const item = (model.outputs || []).find((i) => i.key === k);
+    return item ? item.label || item.key : k;
+  });
+  node.textContent = "输出：" + labels.join(" + ");
+}
+
+/** 模块自己的页面：标题 + 勾选开关 + 它 config.json 里的全部设置。 */
+function renderModuleView() {
+  const host = $("module-body");
+  if (!host) return;
+  host.replaceChildren();
+
+  const key = String(model.tab).slice("output:".length);
+  const item = (model.outputs || []).find((o) => o.key === key);
+  if (!item) {
+    host.append(el("div", "empty-hint", "这个输出模块已不存在。"));
+    return;
+  }
+
+  $("module-title").textContent = item.label || item.key;
+  $("module-desc").textContent = item.description || "";
+
+  // 顶部：是否参与发送 + 独立页链接
+  const head = el("div", "module-head");
+  const toggleWrap = el("label", "module-toggle");
+  toggleWrap.append(checkbox(isOutputEnabled(item.key), (next) => toggleOutput(item.key, next)));
+  toggleWrap.append(el("span", null, isOutputEnabled(item.key) ? "参与发送" : "未启用"));
+  head.append(toggleWrap);
+  if (item.page) {
+    const link = el("a", "btn tiny", "独立页面");
+    link.href = item.page;
+    link.target = "_blank";
+    link.rel = "noopener";
+    head.append(link);
+  }
+  host.append(head);
+
+  // 配色方案（config.json 里带 palettes 时才有）
+  const paletteSection = buildModulePalette(item);
+  if (paletteSection) host.append(paletteSection);
+
+  // 按 group 折叠分区
+  for (const section of groupModuleFields(item)) {
+    const node = el("details", "section");
+    node.open = true;
+    node.append(el("summary", null, section.title));
+    const body = el("div", "section-body");
+    for (const field of section.fields) body.append(outputFieldNode(item.key, field));
+    node.append(body);
+    host.append(node);
+  }
+
+  if (!(item.fields || []).length) {
+    host.append(el("div", "field-hint", "这个输出没有可调设置项。"));
+  }
+}
+
+/** 按 field.group 折叠成分区；没有 group 的归到「基本」。 */
+function groupModuleFields(item) {
+  const order = [];
+  const map = new Map();
+  for (const field of item.fields || []) {
+    const title = field.group || "基本";
+    if (!map.has(title)) {
+      map.set(title, []);
+      order.push(title);
+    }
+    map.get(title).push(field);
+  }
+  return order.map((title) => ({ title, fields: map.get(title) }));
+}
+
+/** 模块自带配色方案时渲染成可点选卡片。 */
+function buildModulePalette(item) {
+  const palettes = item.palettes || [];
+  if (!palettes.length) return null;
+
+  const node = el("details", "section");
+  node.open = true;
+  node.append(el("summary", null, "配色方案"));
+  const body = el("div", "section-body");
+
+  const current = String(outputSettings(item.key).palette || item.default_palette || "");
+  const grid = el("div", "palette-grid");
+  for (const palette of palettes) {
+    const card = el("button", palette.key === current ? "palette-card is-active" : "palette-card");
+    card.type = "button";
+    const dots = el("div", "palette-swatches");
+    for (const value of Object.values(palette.colors || {}).slice(0, 4)) {
+      const dot = el("span", "palette-dot");
+      dot.style.background = value;
+      dots.append(dot);
+    }
+    card.append(dots);
+    card.append(el("span", "palette-name", palette.name || palette.key));
+    card.addEventListener("click", () => {
+      setOutputSetting(item.key, "palette", palette.key);
+      renderModuleView();
+      schedulePreview();
+    });
+    grid.append(card);
+  }
+  body.append(grid);
+  body.append(el("div", "field-hint", "点选即成套替换颜色；单独改过的颜色会被重置。"));
+  node.append(body);
+  return node;
+}
+
+/** 「状态」页：运行环境与当前选择。 */
+function renderStatusPanel() {
+  const panel = $("status-panel");
   if (!panel) return;
   panel.replaceChildren();
 
-  const outputs = model.outputs || [];
-  const section = el("details", "section");
-  section.open = true;
-  section.append(el("summary", null, "当前使用"));
+  const currentList = outputSelection();
+  const currentLabels = currentList.map((k) => {
+    const item = (model.outputs || []).find((i) => i.key === k);
+    return item ? item.label || item.key : k;
+  });
+  const rows = [
+    ["AstrBot 版本", model.options.version || "未知"],
+    ["勾选的输出", currentLabels.length ? currentLabels.join(" + ") : "未勾选（回落到第一个）"],
+    ["已注册输出", (model.outputs || []).map((i) => i.label || i.key).join("、") || "无"],
+    ["条目总数", String(orderedEntries().length)],
+    ["已隐藏", String((model.state.hidden || []).length)],
+    ["自定义条目", String((model.state.custom || []).length)],
+    ["权限过滤", model.options.filter_by_permission ? "开启" : "关闭"],
+    ["内置指令纳入", model.options.show_builtin_commands ? "是" : "否"],
+    ["接管内置 /help", model.options.block_builtin_help ? "是" : "否"],
+    ["AI 模型", model.options.ai_provider || "当前默认对话模型"],
+    ["插件黑名单", (model.options.ignored_plugins || []).join("、") || "无"],
+    ["字体", model.font || "内置"],
+  ];
 
-  const body = el("div", "section-body");
-  if (!outputs.length) {
-    body.append(
-      el("div", "field-hint", "没有发现任何输出模块，请检查插件目录下的 helpout/。"),
-    );
-    section.append(body);
-    panel.append(section);
-    return;
+  const grid = el("div", "status-grid");
+  for (const [key, value] of rows) {
+    const cell = el("div", "status-cell");
+    cell.append(el("span", "k", key));
+    cell.append(el("span", "v", value));
+    grid.append(cell);
   }
-
-  const select = el("select");
-  const empty = el("option", null, "（未设置，用插件配置）");
-  empty.value = "";
-  select.append(empty);
-  for (const item of outputs) {
-    const opt = el("option", null, item.label || item.key);
-    opt.value = item.key;
-    if (item.key === outputSelection()) opt.selected = true;
-    select.append(opt);
-  }
-  select.addEventListener("change", () => setOutputSelection(select.value));
-
-  body.append(
-    fieldNode(
-      "输出方式",
-      select,
-      "这里选择的优先级高于插件配置里的「帮助输出方式」",
-    ),
-  );
-
-  const failures = model.outputFailures || [];
-  if (failures.length) {
-    const warn = el("div", "field-hint");
-    warn.style.color = "#c2410c";
-    warn.textContent =
-      "有 " + failures.length + " 个输出模块加载失败：" +
-      failures.map((f) => f.module).join("、");
-    body.append(warn);
-  }
-  section.append(body);
-  panel.append(section);
-
-  for (const item of outputs) {
-    const card = el("details", "section");
-    card.open = false;
-    card.append(el("summary", null, (item.label || item.key) + (item.builtin ? "（内置）" : "")));
-
-    const cardBody = el("div", "section-body");
-    if (item.description) {
-      cardBody.append(el("div", "field-hint", item.description));
-    }
-    const fields = (item.fields || []);
-    if (fields.length) {
-      for (const field of fields) cardBody.append(outputFieldNode(item.key, field));
-    } else {
-      cardBody.append(el("div", "field-hint", "这个输出没有可调设置项。"));
-    }
-    if (item.page) {
-      const link = el("a", "btn tiny", "打开独立设置页");
-      link.href = item.page;
-      link.target = "_blank";
-      link.rel = "noopener";
-      cardBody.append(link);
-    }
-    card.append(cardBody);
-    panel.append(card);
-  }
+  panel.append(grid);
 }
 
-/** 载入每个模块的 settings schema，挂到 model.outputs 上。 */
-async function loadOutputSchemas() {
-  const outputs = model.outputs || [];
-  await Promise.all(
-    outputs.map(async (item) => {
-      const payload = await fetchOutputSchema(item.key);
-      item.fields = (payload && payload.schema && payload.schema.fields) || [];
-    }),
-  );
-  renderOutputPanel();
-}
-
-
+/** 单个输出模块卡片：标题行点击切换，展开显示它自己的设置。 */
+/** 「状态」页：运行环境与当前选择。 */
 /** 顶部「切换输出方式」下拉：与「帮助输出」页签里的选择是同一份数据。 */
-function renderOutputSwitch() {
-  const select = $("output-switch");
-  if (!select) return;
-  const outputs = model.outputs || [];
-  select.replaceChildren();
-  if (!outputs.length) {
-    select.hidden = true;
-    return;
-  }
-  select.hidden = false;
-  const current = outputSelection();
-  for (const item of outputs) {
-    const opt = el("option", null, item.label || item.key);
-    opt.value = item.key;
-    if (item.key === current) opt.selected = true;
-    select.append(opt);
-  }
-  if (!current && outputs.length) {
-    select.value = outputs[0].key;
-  }
-}
-
+/** 左侧导航上的数量角标。 */
+/** 预览区底部显示当前走哪个输出。 */
+/** 单个输出模块卡片：标题行点击切换，展开显示它自己的设置。 */
+/** 「状态」页：运行环境与当前选择。 */
+/** 单个输出模块卡片：标题行点击切换，展开显示它自己的设置。 */
+/** 「状态」页：运行环境与当前选择。 */
 function buildInfoSection() {
   const node = el("details", "section");
   node.open = false;
@@ -1324,6 +1508,7 @@ function buildPaletteSection() {
 
 function renderPanel() {
   const panel = $("panel");
+  if (!panel) return;
   panel.replaceChildren();
   const paletteSection = buildPaletteSection();
   if (paletteSection) panel.append(paletteSection);
@@ -1340,24 +1525,23 @@ function setTab(tab) {
   markDirty();
 }
 
-function setSwapped(swapped) {
-  const next = Boolean(swapped);
-  if (model.swapped === next) return;
-  model.swapped = next;
-  renderTabs();
-  markDirty();
-}
 
 /** 同步左栏页签与左右互换状态；两者都会随配置一起保存。 */
 function renderTabs() {
-  for (const tab of ["content", "output", "canvas"]) {
-    $(`tab-btn-${tab}`).classList.toggle("is-active", model.tab === tab);
-    $(`tab-${tab}`).classList.toggle("is-hidden", model.tab !== tab);
+  const tabs = ["content", "status", "canvas"];
+  for (const tab of tabs) {
+    const btn = $(`tab-btn-${tab}`);
+    const view = $(`tab-${tab}`);
+    if (btn) btn.classList.toggle("is-active", model.tab === tab);
+    if (view) view.classList.toggle("is-hidden", model.tab !== tab);
   }
-  // 清单标题与组数挤在页签行里，只有「内容调整」页签用得到
-  $("list-title").classList.toggle("is-hidden", model.tab !== "content");
-  $("list-stats").classList.toggle("is-hidden", model.tab !== "content");
-  $("workspace").classList.toggle("swapped", model.swapped);
+  // 模块页：同一个容器复用，按 model.tab 渲染对应模块
+  const moduleView = $("tab-module");
+  const isModule = String(model.tab).startsWith("output:");
+  if (moduleView) moduleView.classList.toggle("is-hidden", !isModule);
+  $("tab-canvas") && $("tab-canvas").classList.add("is-hidden");
+  if (isModule) renderModuleView();
+  renderRailCounts();
 }
 
 /* ------------------------------------------------------------------ 预览 */
@@ -2218,8 +2402,8 @@ function renderAll() {
   renderList();
   renderPanel();
   renderCanvasHead();
-  renderOutputPanel();
-  renderOutputSwitch();
+  renderStatusPanel();
+  if (String(model.tab).startsWith("output:")) renderModuleView();
   renderTabs();
 }
 
@@ -2240,47 +2424,50 @@ function hideToast() {
 }
 
 function bindChrome() {
-  $("tab-btn-content").addEventListener("click", () => setTab("content"));
-  $("tab-btn-canvas").addEventListener("click", () => setTab("canvas"));
-  $("tab-btn-output").addEventListener("click", () => setTab("output"));
-  $("output-switch").addEventListener("change", (event) => setOutputSelection(event.target.value));
-  $("btn-swap").addEventListener("click", () => setSwapped(!model.swapped));
-  $("search").addEventListener("input", (event) => {
+  // 绑定元素可能因模块调整而不存在，统一跳过
+  const on = (id, type, handler) => {
+    const node = $(id);
+    if (node) node.addEventListener(type, handler);
+  };
+  on("tab-btn-content", "click", () => setTab("content"));
+  on("tab-btn-canvas", "click", () => setTab("canvas"));
+  on("tab-btn-status", "click", () => setTab("status"));
+  on("search", "input", (event) => {
     model.search = event.target.value.trim();
     renderList();
   });
-  $("btn-save").addEventListener("click", save);
-  $("btn-reset").addEventListener("click", handleReset);
-  $("btn-select-visible").addEventListener("click", () => {
+  on("btn-save", "click", save);
+  on("btn-reset", "click", handleReset);
+  on("btn-select-visible", "click", () => {
     for (const entry of orderedEntries()) {
       if (matchesSearch(entry, model.search)) model.selection.add(entry.key);
     }
     renderSummary();
     renderList();
   });
-  $("btn-clear-select").addEventListener("click", () => {
+  on("btn-clear-select", "click", () => {
     model.selection.clear();
     renderSummary();
     renderList();
   });
-  $("btn-ai-translate").addEventListener("click", () => runPolish("translate"));
-  $("btn-ai-polish").addEventListener("click", () => runPolish("polish"));
-  $("btn-mine").addEventListener("click", openMineModal);
-  $("btn-new").addEventListener("click", openCustomCreator);
-  $("btn-trash").addEventListener("click", openTrash);
-  $("btn-preview").addEventListener("click", refreshPreview);
-  $("preview-mode-image").addEventListener("click", () => setPreviewMode("image"));
-  $("preview-mode-text").addEventListener("click", () => setPreviewMode("text"));
-  $("auto-preview").addEventListener("change", (event) => {
+  on("btn-ai-translate", "click", () => runPolish("translate"));
+  on("btn-ai-polish", "click", () => runPolish("polish"));
+  on("btn-mine", "click", openMineModal);
+  on("btn-new", "click", openCustomCreator);
+  on("btn-trash", "click", openTrash);
+  on("btn-preview", "click", refreshPreview);
+  on("preview-mode-image", "click", () => setPreviewMode("image"));
+  on("preview-mode-text", "click", () => setPreviewMode("text"));
+  on("auto-preview", "change", (event) => {
     model.autoPreview = event.target.checked;
     if (model.autoPreview) schedulePreview();
   });
-  $("modal-close").addEventListener("click", closeModal);
-  $("modal-cancel").addEventListener("click", closeModal);
-  $("modal-ok").addEventListener("click", () => {
+  on("modal-close", "click", closeModal);
+  on("modal-cancel", "click", closeModal);
+  on("modal-ok", "click", () => {
     if (modalConfirm) modalConfirm();
   });
-  $("modal").addEventListener("click", (event) => {
+  on("modal", "click", (event) => {
     if (event.target === $("modal")) closeModal();
   });
   document.addEventListener("keydown", (event) => {
@@ -2318,8 +2505,15 @@ async function init() {
   model.outputFailures = Array.isArray(data.output_failures)
     ? data.output_failures
     : [];
+  const schemas = data.output_schemas || {};
+  for (const item of model.outputs) {
+    const entry = schemas[item.key] || {};
+    const schema = entry.schema || {};
+    item.fields = schema.fields || [];
+    item.palettes = schema.palettes || [];
+    item.default_palette = schema.default_palette || "";
+  }
   applyState(data.state);
-  await loadOutputSchemas();
 
   renderAll();
   refreshPreview();
@@ -2338,4 +2532,10 @@ function buildAppearanceBase(configured) {
   return base;
 }
 
-init();
+init().catch((error) => {
+  console.error("初始化失败", error);
+  const summary = $("summary");
+  if (summary) summary.textContent = "初始化失败：" + error.message;
+  const empty = $("preview-empty");
+  if (empty) empty.textContent = "初始化失败：" + error.message;
+});

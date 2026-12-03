@@ -178,14 +178,15 @@ astrbot_plugin_help_page/
 ├─ metadata.yaml
 ├─ _conf_schema.json
 ├─ requirements.txt
-├─ assets/fonts/           # 内置圆体
+├─ core/engine/            # Pillow 图片引擎（主题、字体、排版、特效）
 ├─ core/
 │  ├─ store.py             # 手动配置的读写与校验
 │  ├─ scanner.py           # 指令扫描、配置合并、权限判定
 │  ├─ miner.py             # 未注册功能的静态挖掘
 │  ├─ ai.py                # 翻译/润色与挖掘的提示词与解析
 │  ├─ renderer.py          # 条目分组、主题解析与文本降级
-│  └─ help_image/          # 本地 Pillow 合成（主题、字体、排版、特效）
+│  ├─ renderer.py          # 分组与副标题（各输出共用）
+│  └─ engine/              # Pillow 帮助图引擎，内置荆南圆体.ttf
 ├─ pages/help/             # WebUI 插件页（左内容/画布页签 + 右预览）
 └─ .astrbot-plugin/i18n/   # 页面标题与插件名翻译
 ```

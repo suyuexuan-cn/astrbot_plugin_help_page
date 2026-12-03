@@ -1,6 +1,6 @@
 {
   "title": "图片合成",
-  "description": "本地 Pillow 合成一张帮助图",
+  "description": "本地 Pillow 合成一张帮助图，包含外观配色",
   "fields": [
     {
       "name": "title",
@@ -21,14 +21,446 @@
       "type": "bool",
       "label": "显示版本行",
       "default": true,
-      "hint": "标题下方显示 AstrBot 本体版本与 WebUI 版本"
+      "hint": "标题下方显示 AstrBot 版本"
     },
     {
       "name": "font_path",
       "type": "string",
       "label": "字体文件",
       "default": "",
-      "hint": "例如 C:/Windows/Fonts/msyh.ttc；留空用插件内置的荆南圆体，再回退系统字体"
+      "hint": "例如 C:/Windows/Fonts/msyh.ttc；留空用内置字体"
+    },
+    {
+      "name": "width",
+      "type": "int",
+      "label": "画布与留白 · 画布宽度",
+      "default": 1024,
+      "group": "画布与留白",
+      "min": 480,
+      "max": 2000
+    },
+    {
+      "name": "padding",
+      "type": "int",
+      "label": "画布与留白 · 外边距",
+      "default": 20,
+      "group": "画布与留白",
+      "min": 0,
+      "max": 120
+    },
+    {
+      "name": "gap",
+      "type": "int",
+      "label": "画布与留白 · 行间距",
+      "default": 13,
+      "group": "画布与留白",
+      "min": 0,
+      "max": 120
+    },
+    {
+      "name": "bg_top",
+      "type": "color",
+      "label": "背景 · 背景顶部色",
+      "default": "#b9e3f3",
+      "group": "背景"
+    },
+    {
+      "name": "bg_bottom",
+      "type": "color",
+      "label": "背景 · 背景底部色",
+      "default": "#fbeed0",
+      "group": "背景"
+    },
+    {
+      "name": "title_size",
+      "type": "int",
+      "label": "标题区 · 主标题字号",
+      "default": 45,
+      "group": "标题区",
+      "min": 14,
+      "max": 80
+    },
+    {
+      "name": "title_color",
+      "type": "color",
+      "label": "标题区 · 主标题颜色",
+      "default": "#20364f",
+      "group": "标题区"
+    },
+    {
+      "name": "subtitle_size",
+      "type": "int",
+      "label": "标题区 · 副标题字号",
+      "default": 23,
+      "group": "标题区",
+      "min": 10,
+      "max": 48
+    },
+    {
+      "name": "subtitle_color",
+      "type": "color",
+      "label": "标题区 · 副标题颜色",
+      "default": "#5e7288",
+      "group": "标题区"
+    },
+    {
+      "name": "version_size",
+      "type": "int",
+      "label": "标题区 · 版本行字号",
+      "default": 14,
+      "group": "标题区",
+      "min": 9,
+      "max": 36
+    },
+    {
+      "name": "version_color",
+      "type": "color",
+      "label": "标题区 · 版本行颜色",
+      "default": "#7b8ea2",
+      "group": "标题区"
+    },
+    {
+      "name": "show_group_header",
+      "type": "bool",
+      "label": "分组标题条 · 显示分组标题栏",
+      "default": true,
+      "group": "分组标题条"
+    },
+    {
+      "name": "group_size",
+      "type": "int",
+      "label": "分组标题条 · 分组字号",
+      "default": 18,
+      "group": "分组标题条",
+      "min": 12,
+      "max": 48
+    },
+    {
+      "name": "group_color",
+      "type": "color",
+      "label": "分组标题条 · 分组颜色",
+      "default": "#20364f",
+      "group": "分组标题条"
+    },
+    {
+      "name": "group_desc_size",
+      "type": "int",
+      "label": "分组标题条 · 分组说明字号",
+      "default": 10,
+      "group": "分组标题条",
+      "min": 10,
+      "max": 40
+    },
+    {
+      "name": "group_desc_color",
+      "type": "color",
+      "label": "分组标题条 · 分组说明颜色",
+      "default": "#5e7288",
+      "group": "分组标题条"
+    },
+    {
+      "name": "group_marker",
+      "type": "color",
+      "label": "分组标题条 · 分组色条颜色",
+      "default": "#f2765a",
+      "group": "分组标题条"
+    },
+    {
+      "name": "group_marker_width",
+      "type": "int",
+      "label": "分组标题条 · 分组色条宽度",
+      "default": 16,
+      "group": "分组标题条",
+      "min": 0,
+      "max": 20
+    },
+    {
+      "name": "group_gap_top",
+      "type": "int",
+      "label": "分组标题条 · 分组上方间距",
+      "default": 12,
+      "group": "分组标题条",
+      "min": 0,
+      "max": 80
+    },
+    {
+      "name": "group_gap_bottom",
+      "type": "int",
+      "label": "分组标题条 · 分组下方间距",
+      "default": 12,
+      "group": "分组标题条",
+      "min": 0,
+      "max": 60
+    },
+    {
+      "name": "columns",
+      "type": "int",
+      "label": "卡片 · 每行列数",
+      "default": 3,
+      "group": "卡片",
+      "min": 1,
+      "max": 5
+    },
+    {
+      "name": "card_gap",
+      "type": "int",
+      "label": "卡片 · 卡片横向间距",
+      "default": 15,
+      "group": "卡片",
+      "min": 0,
+      "max": 40
+    },
+    {
+      "name": "card_pad_x",
+      "type": "int",
+      "label": "卡片 · 卡片左右内边距",
+      "default": 13,
+      "group": "卡片",
+      "min": 4,
+      "max": 60
+    },
+    {
+      "name": "card_pad_y",
+      "type": "int",
+      "label": "卡片 · 卡片上下内边距",
+      "default": 13,
+      "group": "卡片",
+      "min": 4,
+      "max": 60
+    },
+    {
+      "name": "card_radius",
+      "type": "int",
+      "label": "卡片 · 卡片圆角",
+      "default": 14,
+      "group": "卡片",
+      "min": 0,
+      "max": 40
+    },
+    {
+      "name": "card_bg",
+      "type": "color",
+      "label": "卡片 · 卡片背景色",
+      "default": "#ffffffa8",
+      "group": "卡片"
+    },
+    {
+      "name": "card_border",
+      "type": "color",
+      "label": "卡片 · 卡片描边色",
+      "default": "#ffffffd9",
+      "group": "卡片"
+    },
+    {
+      "name": "card_shadow_color",
+      "type": "color",
+      "label": "卡片 · 卡片阴影颜色",
+      "default": "#20364f24",
+      "group": "卡片"
+    },
+    {
+      "name": "card_shadow",
+      "type": "int",
+      "label": "卡片 · 卡片阴影模糊",
+      "default": 8,
+      "group": "卡片",
+      "min": 0,
+      "max": 30
+    },
+    {
+      "name": "cmd_size",
+      "type": "int",
+      "label": "指令文字 · 指令字号",
+      "default": 20,
+      "group": "指令文字",
+      "min": 10,
+      "max": 48
+    },
+    {
+      "name": "cmd_color",
+      "type": "color",
+      "label": "指令文字 · 指令颜色",
+      "default": "#20364f",
+      "group": "指令文字"
+    },
+    {
+      "name": "cmd_accent",
+      "type": "color",
+      "label": "指令文字 · 斜杠颜色",
+      "default": "#f2765a",
+      "group": "指令文字"
+    },
+    {
+      "name": "desc_size",
+      "type": "int",
+      "label": "指令文字 · 说明字号",
+      "default": 15,
+      "group": "指令文字",
+      "min": 9,
+      "max": 36
+    },
+    {
+      "name": "desc_color",
+      "type": "color",
+      "label": "指令文字 · 说明颜色",
+      "default": "#5e7288",
+      "group": "指令文字"
+    },
+    {
+      "name": "desc_max_lines",
+      "type": "int",
+      "label": "指令文字 · 说明最多行数",
+      "default": 3,
+      "group": "指令文字",
+      "min": 1,
+      "max": 8
+    },
+    {
+      "name": "line_gap",
+      "type": "int",
+      "label": "指令文字 · 指令与说明间距",
+      "default": 5,
+      "group": "指令文字",
+      "min": 0,
+      "max": 30
+    },
+    {
+      "name": "footer_size",
+      "type": "int",
+      "label": "页脚 · 页脚字号",
+      "default": 9,
+      "group": "页脚",
+      "min": 9,
+      "max": 32
+    },
+    {
+      "name": "footer_color",
+      "type": "color",
+      "label": "页脚 · 页脚颜色",
+      "default": "#6d8095",
+      "group": "页脚"
+    },
+    {
+      "name": "footer_gap_top",
+      "type": "int",
+      "label": "页脚 · 页脚上方间距",
+      "default": 0,
+      "group": "页脚",
+      "min": 0,
+      "max": 80
     }
-  ]
+  ],
+  "palettes": [
+    {
+      "key": "sky",
+      "name": "晴空",
+      "hint": "天蓝到暖奶油的渐变，白色玻璃卡片，珊瑚橙强调",
+      "colors": {
+        "bg_top": "#b9e3f3",
+        "bg_bottom": "#fbeed0",
+        "title_color": "#20364f",
+        "subtitle_color": "#5e7288",
+        "group_color": "#20364f",
+        "group_desc_color": "#5e7288",
+        "group_marker": "#f2765a",
+        "card_bg": "#ffffffa8",
+        "card_border": "#ffffffd9",
+        "card_shadow_color": "#20364f24",
+        "cmd_color": "#20364f",
+        "cmd_accent": "#f2765a",
+        "desc_color": "#5e7288",
+        "footer_color": "#6d8095",
+        "version_color": "#7b8ea2"
+      }
+    },
+    {
+      "key": "night",
+      "name": "夜幕",
+      "hint": "深靛蓝渐变配半透明卡片，薄荷绿强调，适合深色群聊",
+      "colors": {
+        "bg_top": "#151c2c",
+        "bg_bottom": "#262f45",
+        "title_color": "#eef3ff",
+        "subtitle_color": "#98a7c2",
+        "group_color": "#e6edfb",
+        "group_desc_color": "#8c9bb6",
+        "group_marker": "#5fe0b7",
+        "card_bg": "#ffffff12",
+        "card_border": "#ffffff2b",
+        "card_shadow_color": "#00000080",
+        "cmd_color": "#eaf1ff",
+        "cmd_accent": "#5fe0b7",
+        "desc_color": "#9aa9c4",
+        "footer_color": "#7d8ca7",
+        "version_color": "#71809a"
+      }
+    },
+    {
+      "key": "forest",
+      "name": "森屿",
+      "hint": "薄荷绿到米白，墨绿文字配琥珀色强调",
+      "colors": {
+        "bg_top": "#d3e9d9",
+        "bg_bottom": "#f8f4e4",
+        "title_color": "#1d3a2e",
+        "subtitle_color": "#587263",
+        "group_color": "#1d3a2e",
+        "group_desc_color": "#587263",
+        "group_marker": "#e08a3c",
+        "card_bg": "#ffffffa6",
+        "card_border": "#ffffffd4",
+        "card_shadow_color": "#1d3a2e22",
+        "cmd_color": "#1d3a2e",
+        "cmd_accent": "#d9822f",
+        "desc_color": "#587263",
+        "footer_color": "#68806f",
+        "version_color": "#77897c"
+      }
+    },
+    {
+      "key": "paper",
+      "name": "纸页",
+      "hint": "米白纸张质感，炭黑文字配朱红强调，最克制的一套",
+      "colors": {
+        "bg_top": "#f7f4ed",
+        "bg_bottom": "#e9e3d7",
+        "title_color": "#2b2a28",
+        "subtitle_color": "#6b655e",
+        "group_color": "#2b2a28",
+        "group_desc_color": "#6b655e",
+        "group_marker": "#c2452d",
+        "card_bg": "#fffdf8",
+        "card_border": "#dcd5c7",
+        "card_shadow_color": "#3a352c1c",
+        "cmd_color": "#2b2a28",
+        "cmd_accent": "#c2452d",
+        "desc_color": "#6b655e",
+        "footer_color": "#7b746b",
+        "version_color": "#8a8379"
+      }
+    },
+    {
+      "key": "sakura",
+      "name": "樱雾",
+      "hint": "浅粉到奶油白，莓红强调，柔和但对比度仍然够用",
+      "colors": {
+        "bg_top": "#ffe1e9",
+        "bg_bottom": "#fff5ea",
+        "title_color": "#4a2c37",
+        "subtitle_color": "#8d6a78",
+        "group_color": "#4a2c37",
+        "group_desc_color": "#8d6a78",
+        "group_marker": "#d44e78",
+        "card_bg": "#ffffffb0",
+        "card_border": "#ffffffd9",
+        "card_shadow_color": "#4a2c3722",
+        "cmd_color": "#4a2c37",
+        "cmd_accent": "#d44e78",
+        "desc_color": "#8d6a78",
+        "footer_color": "#9b7b88",
+        "version_color": "#a88d97"
+      }
+    }
+  ],
+  "default_palette": "sky"
 }

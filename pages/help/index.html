@@ -15,111 +15,108 @@
         </div>
         <div class="topbar-actions">
           <span class="status" id="status"></span>
-          <input id="search" type="search" placeholder="搜索指令 / 插件 / 说明" />
+          <input id="search" type="search" placeholder="搜索指令 / 分组 / 说明" />
           <button id="btn-save" class="btn primary" type="button">保存</button>
           <button id="btn-reset" class="btn danger" type="button">恢复默认</button>
         </div>
       </header>
 
-      <div class="workspace" id="workspace">
-        <aside class="pane pane-left">
-          <div class="pane-tabs">
-            <button class="tab is-active" id="tab-btn-content" type="button">
-              内容调整
-            </button>
-            <button class="tab" id="tab-btn-canvas" type="button">
-              画布调整
-            </button>
-            <button class="tab" id="tab-btn-output" type="button">
-              帮助输出
-            </button>
-            <select id="output-switch" class="output-switch" title="切换帮助输出方式">
-            </select>
-            <span class="tabs-divider" aria-hidden="true"></span>
-            <span class="pane-title" id="list-title">功能清单</span>
-            <span class="pane-hint" id="list-stats"></span>
-            <button
-              id="btn-swap"
-              class="btn tiny ghost"
-              type="button"
-              title="把预览与编辑栏左右互换"
-            >
-              ⇄ 左右互换
-            </button>
-          </div>
+      <div class="shell">
+        <nav class="rail" aria-label="主导航">
+          <button class="rail-item is-active" id="tab-btn-content" type="button">
+            <span class="rail-icon">☰</span>
+            <span class="rail-label">条目</span>
+            <span class="rail-count" id="rail-entry-count">0</span>
+          </button>
+          <button class="rail-item" id="tab-btn-status" type="button">
+            <span class="rail-icon">◷</span>
+            <span class="rail-label">状态</span>
+          </button>
+          <div class="rail-divider" aria-hidden="true"></div>
+          <div class="rail-group" id="rail-outputs"></div>
+        </nav>
 
-          <div class="tab-panel" id="tab-content">
-            <div class="toolbar">
-              <button id="btn-select-visible" class="btn tiny" type="button">
-                全选可见
-              </button>
-              <button id="btn-clear-select" class="btn tiny" type="button">
-                清空选择
-              </button>
-              <span class="sel-count" id="sel-count">已选 0</span>
-              <button id="btn-ai-translate" class="btn tiny accent" type="button">
-                AI 翻译为中文
-              </button>
-              <button id="btn-ai-polish" class="btn tiny accent" type="button">
-                AI 润色
-              </button>
+        <main class="work">
+          <section class="view" id="tab-content">
+            <div class="view-head">
+              <div class="view-title">
+                <h2>条目</h2>
+                <span class="pane-hint" id="list-stats"></span>
+              </div>
+              <div class="view-actions">
+                <button id="btn-select-visible" class="btn tiny" type="button">全选可见</button>
+                <button id="btn-clear-select" class="btn tiny" type="button">清空选择</button>
+                <span class="sel-count" id="sel-count">已选 0</span>
+              </div>
             </div>
 
             <div class="toolbar">
-              <button id="btn-mine" class="btn tiny" type="button">
-                AI 挖掘未注册功能
-              </button>
-              <button id="btn-new" class="btn tiny" type="button">
-                ＋ 新增条目
-              </button>
-              <button id="btn-trash" class="btn tiny" type="button">
-                不展示的条目 (0)
-              </button>
+              <button id="btn-ai-translate" class="btn tiny accent" type="button">AI 翻译为中文</button>
+              <button id="btn-ai-polish" class="btn tiny accent" type="button">AI 润色</button>
+              <span class="toolbar-gap"></span>
+              <button id="btn-mine" class="btn tiny" type="button">AI 挖掘未注册功能</button>
+              <button id="btn-new" class="btn tiny" type="button">＋ 新增条目</button>
+              <button id="btn-trash" class="btn tiny" type="button">不展示的条目 (0)</button>
             </div>
 
             <div class="list" id="list"></div>
-          </div>
+          </section>
 
-          <div class="tab-panel is-hidden" id="tab-canvas">
+          <section class="view is-hidden" id="tab-module">
+            <div class="view-head">
+              <div class="view-title">
+                <h2 id="module-title">模块</h2>
+                <span class="pane-hint" id="module-desc"></span>
+              </div>
+            </div>
+            <div class="module-body" id="module-body"></div>
+          </section>
+
+          <section class="view is-hidden" id="tab-canvas">
+            <div class="view-head">
+              <div class="view-title">
+                <h2>外观</h2>
+                <span class="pane-hint">配色、字号与卡片样式，只影响图片输出</span>
+              </div>
+            </div>
             <div class="canvas-head" id="canvas-head"></div>
             <div class="panel" id="panel"></div>
-          </div>
+          </section>
 
-          <div class="tab-panel is-hidden" id="tab-output">
-            <div class="panel" id="output-panel"></div>
+          <section class="view is-hidden" id="tab-status">
+            <div class="view-head">
+              <div class="view-title">
+                <h2>状态</h2>
+                <span class="pane-hint">插件运行环境与当前设置</span>
+              </div>
+            </div>
+            <div class="panel" id="status-panel"></div>
+          </section>
+        </main>
+
+        <aside class="preview">
+          <div class="preview-head">
+            <span class="pane-title">实时预览</span>
+            <span class="pane-hint" id="preview-meta">尚未生成</span>
+            <label class="inline">
+              <input type="checkbox" id="auto-preview" checked />
+              自动
+            </label>
+            <button id="btn-preview" class="btn tiny" type="button">刷新</button>
+            <div class="preview-modes" id="preview-modes">
+              <button id="preview-mode-image" class="btn tiny is-active" type="button">图片</button>
+              <button id="preview-mode-text" class="btn tiny" type="button">文字</button>
+            </div>
+          </div>
+          <div class="preview-body" id="preview-body">
+            <img id="preview-img" alt="帮助图预览" hidden />
+            <pre id="preview-text" class="preview-text" hidden></pre>
+            <div class="preview-empty" id="preview-empty">正在生成预览…</div>
+          </div>
+          <div class="preview-foot">
+            <span class="pane-hint" id="preview-output">输出：—</span>
           </div>
         </aside>
-
-        <section class="pane pane-right">
-          <div class="preview">
-            <div class="preview-head">
-              <span class="pane-title">实时预览</span>
-              <span class="pane-hint" id="preview-meta">尚未生成</span>
-              <label class="inline">
-                <input type="checkbox" id="auto-preview" checked />
-                自动刷新
-              </label>
-              <button id="btn-preview" class="btn tiny" type="button">
-                刷新预览
-              </button>
-              <div class="preview-modes" id="preview-modes">
-                <button id="preview-mode-image" class="btn tiny is-active" type="button">
-                  图片
-                </button>
-                <button id="preview-mode-text" class="btn tiny" type="button">
-                  文字
-                </button>
-              </div>
-            </div>
-            <div class="preview-body" id="preview-body">
-              <img id="preview-img" alt="帮助图预览" hidden />
-              <pre id="preview-text" class="preview-text" hidden></pre>
-              <div class="preview-empty" id="preview-empty">
-                点击「刷新预览」生成预览
-              </div>
-            </div>
-          </div>
-        </section>
       </div>
     </div>
 

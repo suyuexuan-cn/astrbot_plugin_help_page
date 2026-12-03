@@ -19,7 +19,7 @@ from uuid import uuid4
 from astrbot.api import logger
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
-from .help_image import Theme
+from .engine import Theme
 
 PLUGIN_NAME = "astrbot_plugin_help_page"
 
@@ -458,7 +458,7 @@ def migrate_legacy_sections(
 
 
 def _normalize_output(raw: Any) -> dict[str, Any]:
-    """校验「帮助输出」页签的选项：当前用哪个模块、每个模块自己的设置。
+    """校验「帮助输出」页签的选项：勾选了哪些模块、每个模块自己的设置。
 
     模块的 key 不在这里做白名单校验——第三方模块随时可能增减，
     运行时由主插件对照已注册列表判断是否有效。
@@ -467,14 +467,21 @@ def _normalize_output(raw: Any) -> dict[str, Any]:
         raw: 页面提交的输出选项。
 
     Returns:
-        含 selected 与 settings 的映射；没提交过则为空字典。
+        含 enabled（勾选的模块顺序表）与 settings 的映射；没提交过则为空字典。
     """
     if not isinstance(raw, dict) or not raw:
         return {}
     output: dict[str, Any] = {}
-    selected = str(raw.get("selected") or "").strip()
-    if selected:
-        output["selected"] = selected
+    enabled = raw.get("enabled")
+    if isinstance(enabled, list):
+        picked = [str(item).strip() for item in enabled if str(item).strip()]
+        # 保持顺序去重，空列表也是有效选择（表示一个都不发）
+        seen: set[str] = set()
+        cleaned_list = [k for k in picked if not (k in seen or seen.add(k))]
+        output["enabled"] = cleaned_list
+    legacy = str(raw.get("selected") or "").strip()
+    if legacy:
+        output["selected"] = legacy
     settings = raw.get("settings")
     if isinstance(settings, dict):
         cleaned = {

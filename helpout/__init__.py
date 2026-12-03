@@ -39,7 +39,7 @@ __all__ = [
     "resolve_output",
 ]
 
-BUILTIN_ORDER = ("image", "both", "text", "button")
+BUILTIN_ORDER = ("image", "text", "button")
 """内置输出的展示顺序；第三方输出按目录名排在后面。"""
 
 _load_failures: list[dict[str, str]] = []

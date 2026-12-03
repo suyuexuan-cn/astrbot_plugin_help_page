@@ -91,8 +91,8 @@ OUTPUT = MarkdownOutput()       # 或者只定义类，主插件会自动实例�
   "title": "Markdown 表格",
   "description": "把条目输出成 Markdown 表格",
   "fields": [
-    {"name": "columns", "type": "select", "label": "显示列", "default": "both",
-     "options": [{"value": "both", "label": "指令+说明"}, {"value": "cmd", "label": "仅指令"}]},
+    {"name": "columns", "type": "select", "label": "显示列", "default": "all",
+     "options": [{"value": "all", "label": "指令+说明"}, {"value": "cmd", "label": "仅指令"}]},
     {"name": "width", "type": "int", "label": "宽度", "default": 0, "min": 0, "max": 200},
     {"name": "note", "type": "string", "label": "附言", "default": ""},
     {"name": "pretty", "type": "bool", "label": "美化边框", "default": true}

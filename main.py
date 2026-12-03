@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import re
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import Any
 
 from astrbot.api import AstrBotConfig
@@ -29,8 +29,7 @@ from .core.ai import (
     polish_entries,
     resolve_provider_id,
 )
-from .core.buttons import build_button_chain
-from .core.help_image import Theme, theme_schema
+from .core.engine import Theme
 from .core.miner import collect_candidates
 from .core.renderer import (
     build_groups,
@@ -46,6 +45,7 @@ from .helpout import (
 )
 from .helpout.sender import dispatch
 from .helpout.service import (
+    all_schemas,
     save_settings,
     schema_payload,
     serve_page,
@@ -278,10 +278,10 @@ class HelpPagePlugin(Star):
         event.stop_event()
 
         query = query.strip()
-        key = self._output_mode(event)
+        keys = self._output_modes(event)
         if query.lower() in _TEXT_ONLY_TRIGGERS:
             query = ""
-            key = "text"
+            keys = ["text"] if "text" in self.outputs else keys
 
         entries = await self._collect_entries(self.store.state, query, event)
         if not entries:
@@ -292,19 +292,28 @@ class HelpPagePlugin(Star):
             )
             return
 
-        ctx = await self._build_context(entries, query, event)
-        output = self._pick_output(key, ctx)
-        if output is None:
+        if not self.outputs:
             yield event.plain_result("没有可用的帮助输出模块，请检查 helpout/ 目录。")
             return
 
-        try:
-            parts = await output.send(ctx)
-        except Exception as exc:  # noqa: BLE001 - 第三方输出出错不应让插件崩掉
-            self.logger.error(f"输出模块 {output.key} 执行失败: {exc}")
-            yield event.plain_result(f"帮助输出失败：{exc}")
-            return
-        await dispatch(event, parts)
+        sent = 0
+        for key in keys:
+            ctx = await self._build_context(entries, query, event, output_key=key)
+            output = self.outputs.get(key)
+            if output is None or not output.available(ctx):
+                continue
+            try:
+                parts = await output.send(ctx)
+            except Exception as exc:  # noqa: BLE001 - 单个输出失败不应影响其它输出
+                self.logger.error(f"输出模块 {output.key} 执行失败: {exc}")
+                continue
+            if not parts:
+                continue
+            await dispatch(event, parts)
+            sent += 1
+
+        if sent == 0:
+            yield event.plain_result("选中的帮助输出都不可用，请检查插件页「输出」页签。")
 
     # ------------------------------------------------------------------ 按钮回调
 
@@ -348,15 +357,11 @@ class HelpPagePlugin(Star):
 
     async def api_get_state(self):
         """返回插件页所需的扫描结果、手动配置与外观面板描述。"""
-        defaults = self._appearance_defaults()
         ignored = self._ignored_plugins()
         return json_response(
             {
                 "scanned": await scan_entries(ignored, self._include_builtin()),
                 "state": self.store.state,
-                "schema": theme_schema(),
-                "appearance": asdict(self.store.appearance(defaults)),
-                "appearance_base": defaults,
                 "options": {
                     "ignored_plugins": sorted(ignored),
                     "filter_by_permission": bool(
@@ -370,6 +375,7 @@ class HelpPagePlugin(Star):
                     "version": await self._version_text(),
                 },
                 "outputs": describe(self.outputs),
+                "output_schemas": all_schemas(self.outputs),
                 "output_failures": load_failures(),
             }
         )
@@ -398,14 +404,18 @@ class HelpPagePlugin(Star):
         if not entries:
             return error_response("当前没有任何条目可以预览", status_code=400)
 
-        ctx = await self._build_context(entries, "", None, state=state)
         image = ""
         text = ""
         auto_text = ""
-        for key in ("image", "both", "text"):
+        # 预览覆盖全部内置可预览模块：用户在页面里勾选哪种，右侧立刻能看到对应效果
+        preview_keys = [k for k in ("image", "text") if k in self.outputs]
+        for key in preview_keys:
             output = self.outputs.get(key)
             if output is None:
                 continue
+            ctx = await self._build_context(
+                entries, "", None, state=state, output_key=key
+            )
             try:
                 data = await output.preview(ctx)
             except Exception as exc:  # noqa: BLE001 - 预览失败交给页面提示，不整体 500
@@ -543,33 +553,13 @@ class HelpPagePlugin(Star):
             }
         )
 
-    def _pick_output(self, key: str, ctx: HelpContext) -> Any:
-        """选出真正能用的输出模块。
-
-        首选页面选中的 key；它声明不可用（例如按钮未启用）时，按注册顺序
-        退到第一个可用模块，避免整条帮助发不出去。
-
-        Args:
-            key: 期望使用的模块 key。
-            ctx: 已构建的上下文，用于询问模块是否可用。
-
-        Returns:
-            选定的模块；一个都没有时返回 None。
-        """
-        first = self.outputs.get(key)
-        if first is not None and first.available(ctx):
-            return first
-        for candidate in self.outputs.values():
-            if candidate.available(ctx):
-                return candidate
-        return first
-
     async def _build_context(
         self,
         entries: list[dict[str, Any]],
         query: str = "",
         event: AstrMessageEvent | None = None,
         state: dict[str, Any] | None = None,
+        output_key: str = "",
     ) -> HelpContext:
         """把条目、主题与页面设置打包成输出模块的上下文。
 
@@ -578,6 +568,7 @@ class HelpPagePlugin(Star):
             query: 聊天里的关键词。
             event: 当前消息事件，预览时为 None。
             state: 页面提交的配置，缺省用已保存的配置。
+            output_key: 本次要构造哪个模块的上下文，用于取它的专属设置。
 
         Returns:
             交给输出模块的 HelpContext。
@@ -585,13 +576,12 @@ class HelpPagePlugin(Star):
         current = state if state is not None else self.store.state
         groups = build_groups(entries, current)
         subtitle = build_subtitle(query, len(entries))
-        theme = await self._with_version(
-            self.store.appearance(self._appearance_defaults())
-        )
         output_state = current.get("output") or {}
         all_settings = output_state.get("settings") or {}
-        selected = str(output_state.get("selected") or "").strip()
-        settings = all_settings.get(selected) or {}
+        target = output_key or str(output_state.get("selected") or "").strip()
+        settings = all_settings.get(target) or {}
+        # 外观归图片模块管：把它的设置当作主题起点，模块内部再覆盖
+        theme = await self._with_version(Theme.from_dict(settings))
         return HelpContext(
             entries=entries,
             groups=groups,
@@ -599,7 +589,7 @@ class HelpPagePlugin(Star):
             query=query,
             state=current,
             settings=settings if isinstance(settings, dict) else {},
-            output_key=selected,
+            output_key=target,
             theme=theme,
             version_text=theme.version_text,
         )
@@ -610,7 +600,7 @@ class HelpPagePlugin(Star):
             {
                 "outputs": describe(self.outputs),
                 "failures": load_failures(),
-                "current": self._output_mode(None),
+                "enabled": self._output_modes(None),
             }
         )
 
@@ -674,25 +664,33 @@ class HelpPagePlugin(Star):
         """
         return bool(self.config.get("show_builtin_commands", True))
 
-    def _output_mode(self, event: AstrMessageEvent | None = None) -> str:
-        """决定本次用哪个输出模块。
+    def _output_modes(self, event: AstrMessageEvent | None = None) -> list[str]:
+        """本次要发送的全部输出模块 key。
 
-        选择来自插件页「帮助输出」页签（保存在 help_canvas.json）；没选过则用
-        第一个已注册模块。模块可自行声明不可用（例如按钮模块未启用或平台不支持），
-        这种情况下由主插件跳过它。
+        页面里勾选哪个就发哪个，勾几个就发几个；一个都没勾（或从没勾过）时
+        回落到第一个已注册模块，避免什么都不发。
 
         Args:
-            event: 当前消息事件；None 表示问「页面里选了什么」。
+            event: 当前消息事件，保留给将来的按平台过滤。
 
         Returns:
-            输出模块的 key；没有任何模块时返回空串。
+            去重后的 key 列表，顺序与页面勾选顺序一致。
         """
-        chosen = str(
-            (self.store.state.get("output") or {}).get("selected") or ""
-        ).strip().lower()
-        if chosen in self.outputs:
-            return chosen
-        return next(iter(self.outputs), "")
+        state = self.store.state.get("output") or {}
+        picked = state.get("enabled")
+        keys: list[str] = []
+        if isinstance(picked, list):
+            for key in picked:
+                name = str(key).strip().lower()
+                if name and name in self.outputs and name not in keys:
+                    keys.append(name)
+        elif state.get("selected"):
+            name = str(state["selected"]).strip().lower()
+            if name in self.outputs:
+                keys.append(name)
+        if not keys and self.outputs:
+            keys.append(next(iter(self.outputs)))
+        return keys
 
     def _appearance_defaults(self) -> dict[str, Any]:
         """兜底外观。标题/页脚/字体已归各自输出模块，这里不再读插件配置。"""
@@ -769,8 +767,10 @@ class HelpPagePlugin(Star):
         page: int = 0,
         group: str = "",
     ) -> list[Any] | None:
-        """把一页指令排成 ActionRow 键盘（实现见 core.buttons）。"""
-        return build_button_chain(entries, self.store.state, subtitle, page, group)
+        """把一页指令排成 ActionRow 键盘（实现见 helpout/button/build.py）。"""
+        from .helpout.button.build import build_chain
+
+        return build_chain(entries, self.store.state, subtitle, page, group)
 
     async def _dispatch_button_command(
         self, event: AstrMessageEvent, key: str, command: str

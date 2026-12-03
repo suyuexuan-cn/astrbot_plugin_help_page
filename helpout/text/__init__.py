@@ -1,4 +1,4 @@
-"""文字合成输出。"""
+"""文字合成输出：整段可复制的纯文本。"""
 
 from __future__ import annotations
 
@@ -6,12 +6,11 @@ from typing import Any
 
 from ..base import HelpContext, HelpOutput
 from ..parts import Part, TextPart
+from .render import build_text
 
 
 def render(ctx: HelpContext) -> str:
     """手改文本优先，否则按模块设置自动生成。"""
-    from ...core.renderer import build_text
-
     body = str(ctx.setting("body") or "")
     if body.strip():
         return body

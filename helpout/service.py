@@ -82,17 +82,22 @@ def load_schema(output: HelpOutput) -> dict[str, Any]:
             "label": str(raw.get("label") or name),
             "default": raw.get("default"),
         }
-        for extra in ("hint", "min", "max", "step", "placeholder"):
+        for extra in ("hint", "min", "max", "step", "placeholder", "group"):
             if raw.get(extra) is not None:
                 field[extra] = raw[extra]
         if raw.get("options") is not None:
             field["options"] = raw["options"]
         fields.append(field)
-    return {
+    result: dict[str, Any] = {
         "title": str(data.get("title") or output.label or output.key),
         "description": str(data.get("description") or output.description or ""),
         "fields": fields,
     }
+    palettes = data.get("palettes")
+    if isinstance(palettes, list) and palettes:
+        result["palettes"] = palettes
+        result["default_palette"] = str(data.get("default_palette") or "")
+    return result
 
 
 def _coerce(field: dict[str, Any], value: Any) -> Any:
