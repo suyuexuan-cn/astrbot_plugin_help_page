@@ -1,14 +1,7 @@
 {
   "title": "按钮合成",
-  "description": "可点击按钮菜单（测试功能，仅 QQ 官方机器人）",
+  "description": "可点击按钮菜单（测试功能，按平台能力自动取舍）",
   "fields": [
-    {
-      "name": "enabled",
-      "type": "bool",
-      "label": "启用按钮",
-      "default": false,
-      "hint": "启用且当前平台能真渲染按钮时才发。QQ 官方 / Discord / Telegram / Slack / 飞书 / KOOK / Satori / 企业微信 / 钉钉 / LINE 等都支持；OneBot v11（aiocqhttp）、微信公众号、微信个人号、Misskey 只会把按钮降级成一行文字，会自动跳过"
-    },
     {
       "name": "mode",
       "type": "select",

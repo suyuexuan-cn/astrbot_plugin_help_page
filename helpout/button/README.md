@@ -45,7 +45,6 @@ ButtonOutput.handle_action()      ← 本模块
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `enabled` | bool | `false` | 启用按钮。关闭时 `available()` 返回 false，发送时自动跳过本模块 |
 | `mode` | select | `group` | 分页方式：group 按分组 / flat 平铺 / first_char 按首字 |
 | `nav` | select | `step` | 翻页按钮：step 上下页 / edges 首页末页+上下 / numbers 页码 |
 | `page_size` | int | `12` | 每页指令数，范围 1–20，还会被行数上限二次钳制 |
@@ -132,7 +131,7 @@ class MyButtonOutput(HelpOutput):
     action_prefix = "my_page:"      # 认领这个前缀的点击
 
     def available(self, ctx: HelpContext) -> bool:
-        return bool(ctx.setting("enabled", False))
+        return supports(platform_name_of(ctx.event))
 
     async def send(self, ctx: HelpContext) -> list[Part]:
         rows = build_my_rows(ctx.entries)
@@ -189,7 +188,6 @@ async def handle_action(
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 发「帮助」没出按钮 | enabled 没开 | 插件页打开「启用按钮」 |
 | 同上 | 平台在 NO_BUTTON_PLATFORMS 里 | 换「文字」或「图片」输出 |
 | 点了报「这条指令已经不存在了」 | real 查不到对应 handler | 该指令可能已被卸载；重新发「帮助」 |
 | 点了没反应 | replay() 失败 | 看日志「按钮指令重放失败」 |

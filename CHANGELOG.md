@@ -4,6 +4,11 @@
 
 ## [未发布]
 
+### 改进
+
+- **按钮模块去掉自带的 `enabled` 开关**：插件页每个模块顶上已有「参与发送」勾选，再要一个独立开关是重复的，还容易让人以为两边都得开。现在按钮发不发只看「参与发送」，`available()` 只负责判断当前平台能不能真渲染按钮。旧配置里残留的 `enabled` 键会被忽略，不影响升级。
+- 模块描述同步去掉「仅 QQ 官方机器人」的过时说法。
+
 ### 修复
 
 - **点按钮后指令完全不执行**：`replay()` 用的是 `StarTools.create_event()`，它只设 `is_wake` 不设 `is_at_or_wake_command`；而 `WakingCheckStage` 看到 `is_wake` 已是 True 就整段跳过唤醒前缀匹配，导致 `is_at_or_wake_command` 永远停在 False，`CommandFilter.filter()` 第一行直接返回 False——消息进了管道却匹配不到任何指令，表现就是点了没反应。现在自己建事件、在 commit 前把两个标记都设上。

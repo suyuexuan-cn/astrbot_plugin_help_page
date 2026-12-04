@@ -211,9 +211,10 @@ class ButtonOutput(HelpOutput):
     action_prefix = ACTION_PREFIX
 
     def available(self, ctx: HelpContext) -> bool:
-        """只有启用且平台能真渲染按钮时才可用。"""
-        if not ctx.setting("enabled", False):
-            return False
+        """平台能真渲染按钮时才可用。
+
+        是否发送由插件页的「参与发送」勾选决定，模块不再自带开关。
+        """
         return supports(_platform_name(ctx.event))
 
     async def send(self, ctx: HelpContext) -> list[Part]:
