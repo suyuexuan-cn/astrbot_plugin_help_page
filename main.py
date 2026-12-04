@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import re
 from dataclasses import replace
 from typing import Any
 
-from astrbot.api import AstrBotConfig
+from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star
 from astrbot.api.web import error_response, json_response, request
@@ -62,6 +63,19 @@ BUILTIN_PREVIEW_KEYS = ("image", "text")
 
 _TEXT_ONLY_TRIGGERS = {"文本", "纯文本", "txt", "text"}
 """「帮助 文本」这类查询强制走纯文本输出，方便直接复制指令。"""
+
+
+def prune_help_cache() -> None:
+    """清理帮助图缓存目录（限张数 + 限时长）。
+
+    渲染模块不可用时安静跳过——清理失败不该影响插件加载。
+    """
+    try:
+        from .helpout.image.render import cache_dir, prune_cache
+
+        prune_cache(cache_dir())
+    except Exception as exc:  # noqa: BLE001 - 清理失败不影响主流程
+        logger.debug(f"[help_page] 清理帮助图缓存失败: {exc}")
 
 
 def _button_handler(func):
@@ -239,6 +253,8 @@ class HelpPagePlugin(Star):
         """
         if self._builtin_help_original is None:
             self._apply_builtin_help_block()
+        # 帮助图每发一次就落一张盘；启动时清一次，免得长期不重启堆太多
+        await asyncio.to_thread(prune_help_cache)
 
     async def terminate(self) -> None:
         """插件卸载时恢复被屏蔽的内置 `/help`，避免插件移除后指令永久失效。"""
