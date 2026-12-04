@@ -56,8 +56,11 @@ PERMISSION_OPTIONS = [
 KIND_OPTIONS = ["command", "feature"]
 """条目类型：真实指令，或 AI 挖掘出的、没有触发词的非指令功能。"""
 
-UI_TABS = ["content", "text", "button", "output", "canvas"]
-"""插件页左栏的页签：内容调整、文字调整、画布调整。"""
+UI_TABS = ["content", "status", "canvas"]
+"""插件页固定页签。输出模块页签形如 `output:<key>`，由 `_normalize_ui` 单独放行。"""
+
+OUTPUT_TAB_PREFIX = "output:"
+"""输出模块页签的前缀；后面跟模块 key。"""
 
 DEFAULT_STATE: dict[str, Any] = {
     "hidden": [],
@@ -419,7 +422,8 @@ def _normalize_ui(raw: Any) -> dict[str, Any]:
         return {}
     ui: dict[str, Any] = {}
     tab = str(raw.get("tab") or "")
-    if tab in UI_TABS:
+    # 模块页签的前缀放行：模块增删是运行时的，这里不做 key 白名单
+    if tab in UI_TABS or tab.startswith(OUTPUT_TAB_PREFIX):
         ui["tab"] = tab
     if isinstance(raw.get("swapped"), bool):
         ui["swapped"] = raw["swapped"]

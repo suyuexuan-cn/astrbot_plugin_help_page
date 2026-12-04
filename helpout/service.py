@@ -149,17 +149,26 @@ def load_settings(output: HelpOutput) -> dict[str, Any]:
             for field in schema["fields"]:
                 if field["name"] in raw:
                     values[field["name"]] = _coerce(field, raw[field["name"]])
+            if "palette" in raw and schema.get("palettes"):
+                values["palette"] = str(raw["palette"] or "")
     return values
 
 
 def save_settings(output: HelpOutput, values: dict[str, Any]) -> dict[str, Any]:
-    """保存设置，只保留 config.json 声明过的字段。"""
+    """保存设置。
+
+    config.json 声明过的字段按类型校验；页面里点选的配色（palette）虽然不进表单，
+    但它由模板顶层的 palettes 声明、模块再读 ctx.setting('palette') 使用，
+    所以这里额外放行，否则点色卡等于白点。
+    """
     schema = load_schema(output)
     cleaned: dict[str, Any] = {}
     provided = values or {}
     for field in schema["fields"]:
         if field["name"] in provided:
             cleaned[field["name"]] = _coerce(field, provided[field["name"]])
+    if "palette" in provided and schema.get("palettes"):
+        cleaned["palette"] = str(provided["palette"] or "")
     settings_path(output.key).write_text(
         json.dumps(cleaned, ensure_ascii=False, indent=2), encoding="utf-8"
     )

@@ -146,6 +146,24 @@ class HelpOutput:
         """当前环境能否使用这种输出；默认可用。"""
         return True
 
+    action_prefix: str = ""
+    """按钮回调的 action_id 前缀；留空表示这个模块不接收按钮点击。"""
+
+    async def handle_action(
+        self, ctx: HelpContext, action_id: str, data: dict[str, Any]
+    ) -> list[Part]:
+        """处理一次按钮点击；返回空列表表示这次点击不需要回消息。
+
+        Args:
+            ctx: 与 send() 同源的上下文（entries 已按发送者权限过滤）。
+            action_id: 完整的按钮 id。
+            data: 按钮回调携带的数据。
+
+        Returns:
+            要发回给点击者的内容片段。
+        """
+        return []
+
 
 def resolve_output(outputs: dict[str, HelpOutput], key: str) -> HelpOutput | None:
     """按 key 取输出模块，取不到时回落到第一个可用项。

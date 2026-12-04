@@ -3,7 +3,9 @@
 这个目录下的**每个子文件夹就是一种帮助输出方式**。放进去 → 重载插件 → 立刻出现在插件页左侧导航里；删掉文件夹 → 它就从导航里消失。主插件不需要任何改动。
 
 主插件只负责三件事：**收集条目**、**挑输出模块**、**发送结果**。
-输出模块只负责**生成内容**，不接触 `event`、不调平台接口，所以不会因为发错接口导致消息发不出去。
+输出模块负责**生成内容**，以及（可选地）**处理自己发出的按钮被点击之后的事**。
+
+模块通过交回 `Part` 来表达「要发什么」，由主插件统一翻译成 AstrBot 原生的发送调用；模块不需要自己调平台接口。
 
 ## 最小目录结构
 
@@ -74,7 +76,7 @@ OUTPUT = MarkdownOutput()       # 也可以只写类，主插件会实例化
 | `kind` | `command` 真指令 / `feature` 非指令功能 |
 | `mark` | 逐条标注文字 |
 | `plugin` | 来源插件名 |
-| `real` | 真实注册的指令名（点击执行要用它） |
+| `real` | 真实注册的指令名，**不受插件页改名影响**；只有扫描来的指令有，自定义条目为空串 |
 | `source` | `auto` 扫描来的 / `custom` 用户手动加的 |
 
 辅助方法：
@@ -133,7 +135,10 @@ ctx.option("ui", "tab", "")      # 读整份页面配置里其它分区
 }
 ```
 
-插件页会把它们渲染成可点选的色卡，选中值写在设置的 `palette` 字段里。
+插件页会把它们渲染成可点选的色卡。选中值写在设置的 `palette` 字段里——
+**这个字段不用在 `fields` 里声明**：只要顶层有 `palettes`，`palette` 就会随设置一起
+存取（主插件在 `load_settings` / `save_settings` 里单独放行），模块里直接
+`ctx.setting("palette")` 就能读到。
 
 ## 5. `page/index.html`：给用户用的独立页面
 
@@ -203,11 +208,36 @@ async def preview(self, ctx: HelpContext) -> dict:
 - `text` / `auto_text` → 直接给出
 - 其它自定义键 → 原样带给你的预览页
 
-注意：主插件只会主动调用**内置的 `image` 与 `text`** 模块的 `preview()`。
-你自己的模块要在预览页里看到数据，需要让 `preview()` 返回的内容被插件页取到——
-当前实现通过 `preview/index.html` + `HelpPreview` 接收，数据来自同一次 `/preview` 调用。
+插件页切到你这个模块时，`/preview` 会带着 `output: <你的 key>` 调用你的 `preview()`，
+返回的自定义字段原样推到 `preview/index.html`（经 `HelpPreview` 接收）。
 
-## 7. 可选：自带预览页
+## 7. 可选：处理按钮点击
+
+模块想发可点击按钮，就在类上声明 `action_prefix`，并实现 `handle_action()`。
+主插件**不认识任何具体按钮 id**：它拿到点击事件后遍历所有输出，谁的
+`action_prefix` 匹配就交给谁的 `handle_action()`，再把返回的 `Part` 发出去。
+
+```python
+class MyOutput(HelpOutput):
+    action_prefix = "myplugin:"            # 你的按钮 id 都以它开头
+
+    async def handle_action(self, ctx, action_id, data):
+        # ctx.entries 已按点击者权限过滤；ctx.event 是这次点击的事件
+        await replay(ctx.event, data["real"])   # 想执行指令就自己重放
+        return []                               # 空列表 = 不回消息
+```
+
+`action_id` 是完整按钮 id（如 `myplugin:run:1`），`data` 是按钮回调里带的数据。
+返回 `[TextPart(...)]` 会作为回复发给点击者；返回 `[ChainPart([...])]` 可以换一页按钮。
+
+`helpout/button` 就是这么做的：它声明 `action_prefix = "help_page:"`，
+在 `handle_action()` 里判断是指令按钮（带 `real`）还是翻页按钮（带 `p` / `g`）。
+
+⚠️ **handler 必须留在主插件里。** 插件重载时 AstrBot 只会把 `main.py` 自身注册的
+handler 重新绑定到新实例，子模块里用装饰器注册的 handler 会遗留成指向旧模块的
+悬空引用。所以 `helpout/` 里的模块只提供逻辑，由主插件那一行通用分发调过来。
+
+## 8. 可选：自带预览页
 
 默认情况下，插件页右侧显示主插件的通用预览（有图显示图、有文本显示文本）。
 想让自己的输出有专属预览（按钮排版、图表、任意 HTML），在模块目录下建：
@@ -236,6 +266,8 @@ helpout/<key>/preview/index.html
 | 文字 | `helpout/text/preview/index.html` | 57 |
 | 按钮 | `helpout/button/preview/index.html` | 129 |
 
+按钮输出的完整说明（平台支持、按钮数据格式、点击处理、排障）见 [button/README.md](button/README.md)。
+
 ### 约束
 
 - 预览页通过 `srcdoc` 注入，**不能** `import` 外部脚本或用 `<link>` 引外部样式，脚本和样式都要内联
@@ -251,10 +283,16 @@ helpout/<key>/preview/index.html
 | 只有自定义字段 | 提示「这个输出返回了自定义数据（xxx），可以写 preview/index.html」 |
 | 什么都不返回 | 通用空状态 |
 
-## 8. 注意
+## 9. 注意
 
 - 模块代码会被**直接 import 执行**，等同于装插件即执行代码；只放你信任的内容。
 - 模块里抛异常不会拖垮插件：主插件捕获后记日志 `输出模块 <key> 执行失败`，并跳过这个模块。
 - `key` 重复时后加载的会被忽略，日志里有警告。
 - 预览场景 `ctx.event` 为 `None`，需要事件信息的代码要做空值判断（例如判断平台是否支持按钮）。
-- 同一个模块可以同时用于发送和预览：发送走 `send()`，预览走 `preview()`，互不影响。
+- 同一个模块可以同时用于发送和预览：发送走 `send()`，预览走 `preview()`，按钮点击走 `handle_action()`，三者互不影响。
+- **不要在 `helpout/` 里用 `@filter.command` / `@filter.button_action` 注册 handler。**
+  插件重载时 AstrBot 只把主模块自身注册的 handler 重新绑定到新实例，子模块注册的
+  会留下指向旧模块的悬空引用。需要接收事件就用 `handle_action()` 这个钩子。
+- 模块设置**不**存在 `help_canvas.json` 里，而在 `outputs/<key>.json`；
+  但页面里「改了还没保存」的实时值会随 `ctx.state.output.settings.<key>` 传进预览，
+  主插件已把它们合并进 `ctx.settings`，模块侧不用区分。

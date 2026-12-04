@@ -80,6 +80,8 @@ async def scan_entries(
                     )
                 ),
                 "command": command,
+                # 插件页可以改显示名，real 留着注册时的真名供按钮点击执行
+                "real": command,
                 "aliases": item.get("aliases") or [],
                 "description": item.get("description") or "",
                 "permission": item.get("permission") or "everyone",

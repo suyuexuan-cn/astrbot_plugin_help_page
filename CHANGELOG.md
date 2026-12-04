@@ -10,6 +10,41 @@
 - **每行按钮数按平台钳制**：LINE 单行上限 4、企业微信 6、其它多为 5，超过平台会直接抛异常导致整条消息发不出去。`per_row` 现在按平台自动收窄。
 - **导航行超宽会丢按钮**：`edges` 模式的「返回 / 首页 / 上一页 / 下一页 / 末页」在 4 列平台放不下一行。现在先把多余按钮并进上一行空位，仍放不下就优先丢首末页，保证返回与上下页始终在。
 - 内容行固定按 4 行算（`MAX_ROWS - 1`），导航独占总最后一行，不再和内容抢行。
+- **插件页点色卡等于白点**：`save_settings()` / `load_settings()` 只认 `config.json` 里 `fields` 声明过的字段，而配色 `palette` 是由顶层 `palettes` 声明、由页面色卡写入的，两头都把它滤掉了——模块里 `ctx.setting("palette")` 永远拿到空值，选过的配色存不下来、也读不回来。现在两个函数在模块声明了 `palettes` 时单独放行该字段。
+- **按钮的「副标题」设置读不到**：代码里在读 `ctx.setting("subtitle")`，但 `button/config.json` 没声明这个字段，用户在页面上根本看不到、也存不下。已补上声明。
+- **`/preview` 可能抛 UnboundLocalError**：`ctx` 在循环里赋值，若所有模块都在 `preview()` 抛异常被 `continue` 掉，末尾的 `ctx.groups` / `ctx.subtitle` 就是未绑定变量。改为单独记 `last_ctx` 并做空值保护。
+- **插件页页签保存不下来**：`store.UI_TABS` 白名单还是旧的 `content/text/button/output/canvas`，而前端实际用的是 `content/status/canvas` 和 `output:<key>`。白名单对不上，`ui.tab` 每次保存都被丢弃，刷新页面永远回到「条目」。现在放行 `output:` 前缀并同步固定页签。
+
+### 重构
+
+- **按钮逻辑搬回 `helpout/button`，主程序不再被按钮绑死**：之前为了修按钮，`main.py` 里长出了 `_button_state` / `_build_button_chain` / `_button_entries` / `_command_for_handler` / `_command_by_display_name` / `_dispatch_button_command` 一整套按钮专属代码，`helpout/` 的模块化承诺名存实亡。现在 `HelpOutput` 新增两个可选钩子——`action_prefix` 声明认领哪些按钮 id、`handle_action(ctx, action_id, data)` 处理点击；主程序只剩一行通用分发：谁的 `action_prefix` 匹配就交给谁。`main.py` 净减约 130 行，第三方输出模块也能自己发按钮了。
+- **`real` 字段真正生效**：`build.py` 早就在读 `entry["real"]`，但没有任何地方写入它，所以一直回落到显示名。现在 `core/scanner.py` 在扫描时写入 `real`（注册时的指令名），插件页改显示名不会影响它，点击执行走真名。同时 `clickable_entries()` 据此过滤：没有 `real` 的自定义条目不再进按钮（点了也执行不了）。
+- `_build_context()` 改为按模块读 `outputs/<key>.json`，不再从 `store.state` 里捞早已搬走的设置。
+
+### 开发约定
+
+- **handler 必须留在 `main.py`**：AstrBot 重载插件时只把主模块自身注册的 handler 重新绑定到新实例，子模块里注册的会遗留成指向旧模块的悬空引用。所以 `helpout/` 只提供逻辑，由主程序那一行分发调进来。
+
+## [3.8.5] - 2026-12-04
+
+### 文档
+
+- 新增 `helpout/button/README.md`：按钮输出专项文档，含工作原理、6 个设置项、平台支持与行列上限、按钮数据格式、如何写自己的按钮输出、已知限制、排障表与往期坑。
+- 主 README 与 `helpout/README.md` 增加指向该文档的链接。
+
+
+## [3.8.4] - 2026-12-04
+
+### 修复
+
+- **点按钮报「这条指令已经不存在了」**：按钮的 `data` 里只存了显示名，用户改过显示名后回调按显示名反查失败。现在按钮数据额外带 `real`（真实注册的指令名），回调优先用它，再按 `key`、显示名兜底。
+- **点翻页按钮也报同样的错**：回调里副标题与按钮参数读的是 `self.store.state`，但 `button` / `text` 段早已移到 `outputs/button.json`，读到空值后 `mode` 回落成 `group`，导致翻页被当成指令分支处理。新增 `_button_state()` 统一读模块设置。
+- 副标题同样改为读按钮模块设置。
+
+### 验证
+
+- 按钮序列化测试：`real` 正确写入 `data`，翻页按钮不含 `command`。
+
 
 ## [3.8.3] - 2026-12-04
 

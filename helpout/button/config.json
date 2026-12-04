@@ -48,6 +48,13 @@
       "max": 5
     },
     {
+      "name": "subtitle",
+      "type": "string",
+      "label": "副标题",
+      "default": "",
+      "hint": "按钮菜单最上面那行；留空则显示自动统计的条数"
+    },
+    {
       "name": "hint",
       "type": "string",
       "label": "提示文字",

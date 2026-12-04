@@ -7,15 +7,15 @@ from typing import Any
 
 from astrbot.api import AstrBotConfig
 from astrbot.api.event import AstrMessageEvent, filter
-from astrbot.api.star import Context, Star, StarTools
+from astrbot.api.star import Context, Star
 from astrbot.api.web import error_response, json_response, request
 
 try:
-    from astrbot.api.message_components import ActionRow, At, Button, Plain
+    from astrbot.api.message_components import ActionRow, Button
 
     _BUTTONS_SUPPORTED = True
 except ImportError:  # 旧版 AstrBot 没有可移植按钮组件，按钮模式自动降级为纯文本
-    ActionRow = At = Button = Plain = None  # type: ignore
+    ActionRow = Button = None  # type: ignore
     _BUTTONS_SUPPORTED = False
 
 from astrbot.core.config.default import VERSION
@@ -43,9 +43,10 @@ from .helpout import (
     discover,
     load_failures,
 )
-from .helpout.sender import dispatch
+from .helpout.sender import dispatch, to_result
 from .helpout.service import (
     all_schemas,
+    load_settings,
     read_preview_html,
     save_settings,
     schema_payload,
@@ -339,34 +340,17 @@ class HelpPagePlugin(Star):
         if interaction is None:
             return
         action_id = str(interaction.action_id or "")
-        if not action_id.startswith("help_page:"):
-            return
         data = interaction.data if isinstance(interaction.data, dict) else {}
-        command = str(data.get("command") or "").strip()
-        if command:
-            if not await self._dispatch_button_command(
-                event, str(data.get("key") or ""), command
-            ):
-                yield event.plain_result("这条指令已经不存在了，请重新发送「帮助」。")
+        # 按钮属于哪个输出模块由模块自己的 action_prefix 声明；主程序不认具体 id
+        for output in self.outputs.values():
+            prefix = getattr(output, "action_prefix", "")
+            if not prefix or not action_id.startswith(prefix):
+                continue
+            entries = await self._collect_entries(self.store.state, "", event)
+            ctx = await self._build_context(entries, "", event, output_key=output.key)
+            for part in await output.handle_action(ctx, action_id, data):
+                yield to_result(event, part)
             return
-
-        try:
-            page = int(data.get("p") or 0)
-        except (TypeError, ValueError):
-            page = 0
-        entries = self._button_entries(
-            await self._collect_entries(self.store.state, "", event)
-        )
-        text_options = self.store.state.get("text") or {}
-        text_subtitle = (
-            str(text_options.get("subtitle") or "").strip()
-            or build_subtitle("", len(entries))
-        )
-        chain = self._build_button_chain(
-            entries, text_subtitle, page, str(data.get("g") or ""), event
-        )
-        if chain is not None:
-            yield event.chain_result(chain)
 
     # ------------------------------------------------------------------ 插件页 API
 
@@ -423,6 +407,7 @@ class HelpPagePlugin(Star):
         text = ""
         auto_text = ""
         extra: dict[str, Any] = {}
+        last_ctx: HelpContext | None = None
         # 页面在哪个模块就预览谁；没指定时才回落到内置的图片与文本
         wanted = str((payload or {}).get("output") or "").strip()
         if wanted in self.outputs:
@@ -436,6 +421,7 @@ class HelpPagePlugin(Star):
             ctx = await self._build_context(
                 entries, "", None, state=state, output_key=key
             )
+            last_ctx = ctx
             try:
                 data = await output.preview(ctx)
             except Exception as exc:  # noqa: BLE001 - 预览失败交给页面提示，不整体 500
@@ -462,8 +448,8 @@ class HelpPagePlugin(Star):
                 "image": image,
                 "bytes": len(image),
                 "count": len(entries),
-                "groups": len(ctx.groups),
-                "subtitle": ctx.subtitle,
+                "groups": len(last_ctx.groups) if last_ctx else 0,
+                "subtitle": last_ctx.subtitle if last_ctx else "",
                 "text": text,
                 "auto_text": auto_text or text,
                 **extra,
@@ -603,9 +589,14 @@ class HelpPagePlugin(Star):
         groups = build_groups(entries, current)
         subtitle = build_subtitle(query, len(entries))
         output_state = current.get("output") or {}
-        all_settings = output_state.get("settings") or {}
         target = output_key or str(output_state.get("selected") or "").strip()
-        settings = all_settings.get(target) or {}
+        output = self.outputs.get(target)
+        # 磁盘上的 outputs/<key>.json 是模块页存的；页面里改过还没保存的那份
+        # 在 state.output.settings 里，预览必须用实时的，所以它覆盖磁盘值。
+        settings = load_settings(output) if output is not None else {}
+        live = (output_state.get("settings") or {}).get(target)
+        if isinstance(live, dict) and live:
+            settings = {**settings, **live}
         # 外观归图片模块管：把它的设置当作主题起点，模块内部再覆盖
         theme = await self._with_version(Theme.from_dict(settings))
         return HelpContext(
@@ -745,10 +736,6 @@ class HelpPagePlugin(Star):
             keys.append(next(iter(self.outputs)))
         return keys
 
-    def _appearance_defaults(self) -> dict[str, Any]:
-        """兜底外观。标题/页脚/字体已归各自输出模块，这里不再读插件配置。"""
-        return {}
-
     async def _collect_entries(
         self,
         state: dict[str, Any],
@@ -777,87 +764,6 @@ class HelpPagePlugin(Star):
             entries = [e for e in entries if _matches(e, keyword)]
         return entries
 
-    def _button_entries(self, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """筛出可点击执行的条目：必须是真实注册、不带子指令的普通命令。"""
-        result: list[dict[str, Any]] = []
-        for entry in entries:
-            if entry.get("kind") != "command" or entry.get("is_group"):
-                continue
-            if not str(entry.get("command") or "").strip():
-                continue
-            if self._command_for_handler(str(entry.get("key") or "")):
-                result.append(entry)
-        return result
-
-    @staticmethod
-    def _command_for_handler(handler_full_name: str) -> str:
-        """取出某个 handler 真正注册的指令名；找不到返回空串。"""
-        handler = star_handlers_registry.get_handler_by_full_name(handler_full_name)
-        if handler is None or handler.handler_module_path == __name__:
-            return ""
-        for filter_ref in handler.event_filters:
-            if isinstance(filter_ref, CommandFilter):
-                return str(filter_ref.command_name or "").strip()
-        return ""
-
-    @staticmethod
-    def _command_by_display_name(command: str) -> str:
-        """按帮助里显示的指令名反查真实指令名（用户可能改过显示名）。"""
-        for handler in star_handlers_registry:
-            if handler.handler_module_path == __name__:
-                continue
-            for filter_ref in handler.event_filters:
-                if not isinstance(filter_ref, CommandFilter):
-                    continue
-                if command in {filter_ref.command_name, *filter_ref.alias}:
-                    return str(filter_ref.command_name or "")
-        return ""
-
-    def _build_button_chain(
-        self,
-        entries: list[dict[str, Any]],
-        subtitle: str,
-        page: int = 0,
-        group: str = "",
-        event: AstrMessageEvent | None = None,
-    ) -> list[Any] | None:
-        """把一页指令排成 ActionRow 键盘（实现见 helpout/button/build.py）。"""
-        from .helpout.button.build import build_chain
-
-        platform = str(event.get_platform_name() or "") if event is not None else ""
-        return build_chain(
-            entries, self.store.state, subtitle, page, group, platform
-        )
-
-    async def _dispatch_button_command(
-        self, event: AstrMessageEvent, key: str, command: str
-    ) -> bool:
-        """把按钮点击还原成「用户发送了该指令」，交回 AstrBot 管道执行。"""
-        target = self._command_for_handler(key)
-        if not target:
-            target = self._command_by_display_name(command)
-        if not target:
-            return False
-        try:
-            raw_type = event.message_obj.type
-            message_type = getattr(raw_type, "value", raw_type)
-            # QQ 官方适配器按 raw_message 判断发送场景；留空会报
-            # “不支持的消息源类型 <class 'NoneType'>”，消息直接丢失。
-            abm = await StarTools.create_message(
-                type=message_type,
-                self_id=event.get_self_id(),
-                session_id=event.get_session_id(),
-                sender=event.message_obj.sender,
-                message=[At(qq=event.get_self_id()), Plain(target)],
-                message_str=target,
-                raw_message=event.message_obj.raw_message,
-                group_id=event.message_obj.group_id or "",
-            )
-            await StarTools.create_event(abm, platform=event.get_platform_id())
-        except Exception as e:  # noqa: BLE001 - 平台/版本差异不应让插件崩掉
-            self.logger.warning(f"按钮指令重放失败: {e}")
-            return False
-        return True
 
 def _matches(entry: dict[str, Any], keyword: str) -> bool:
     """判断条目是否命中搜索关键词。"""

@@ -252,12 +252,18 @@ def build_chain(
             command = str(entry.get("command") or "").strip()
             if not command:
                 continue
+            # command 是显示名，real 才是真正注册的指令；回调必须用 real
+            real = str(entry.get("real") or "").strip() or command
             buttons.append(
                 Button(
                     id=f"help_page:run:{index}",
                     label=command,
                     action=Button.CallbackAction(
-                        data={"key": str(entry.get("key") or ""), "command": command}
+                        data={
+                            "key": str(entry.get("key") or ""),
+                            "command": command,
+                            "real": real,
+                        }
                     ),
                 )
             )
