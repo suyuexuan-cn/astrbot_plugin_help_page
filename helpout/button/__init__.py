@@ -71,34 +71,6 @@ def chain_for(
     )
 
 
-def _wake_prefix(event: Any) -> str:
-    """读当前会话真实的唤醒前缀（用户可能把 "/" 改成别的）。
-
-    读不到就回落到 AstrBot 的默认值 `/`。
-    """
-    default = "/"
-    context = getattr(StarTools, "_context", None)
-    if context is None:
-        return default
-    try:
-        umo = str(getattr(event, "unified_msg_origin", "") or "")
-    except Exception:  # noqa: BLE001 - 取不到就按默认
-        umo = ""
-    try:
-        conf = context.get_config(umo)
-        prefixes = conf.get("wake_prefix") if conf else None
-    except Exception:  # noqa: BLE001 - 配置接口变动时回落
-        return default
-    if isinstance(prefixes, str):
-        return prefixes.strip() or default
-    if isinstance(prefixes, list):
-        for item in prefixes:
-            text = str(item or "").strip()
-            if text:
-                return text
-    return default
-
-
 def _platform_adapter(event: Any) -> Any:
     """按事件所属平台找到适配器实例，用来自己建事件。
 
@@ -125,29 +97,24 @@ def _platform_adapter(event: Any) -> Any:
     return None
 
 
-def command_text(command: str, wake_prefix: str) -> str:
-    """拼出能被 AstrBot 识别为指令的消息文本。
+def command_text(command: str) -> str:
+    """归一化要重放的指令文本。
 
-    指令过滤器比对的是「去掉唤醒前缀后的消息文本」，所以文本必须带前缀，
-    否则它只是个普通聊天内容，进不了指令解析。
+    **不能带唤醒前缀。** 这里走的路径与「用户 @ 机器人发指令」等价：
+    `WakingCheckStage` 的 At 分支只设标记、不剥离 `message_str`，
+    指令过滤器拿到的就是裸指令名。带上前缀会让 `CommandFilter` 拿
+    `/xxx` 去比 `xxx`，永远匹配不上（会掉到 LLM 闲聊）。
 
     Args:
         command: 真实注册的指令名（不带前缀）。
-        wake_prefix: AstrBot 的唤醒前缀，通常为 "/"。
 
     Returns:
-        形如 "/帮助" 的完整指令文本。
+        归一化后的指令文本；空指令返回空串。
     """
-    name = command.strip()
-    if not name:
-        return ""
-    prefix = (wake_prefix or "").strip()
-    if not prefix or name.startswith(prefix):
-        return name
-    return f"{prefix}{name}"
+    return command.strip()
 
 
-async def replay(event: Any, command: str, wake_prefix: str = "") -> bool:
+async def replay(event: Any, command: str) -> bool:
     """把按钮点击还原成「用户发送了该指令」，交回 AstrBot 管道执行。
 
     **不能直接用 `StarTools.create_event()`**：它只设 `is_wake`，不设
@@ -156,16 +123,17 @@ async def replay(event: Any, command: str, wake_prefix: str = "") -> bool:
     于是 `CommandFilter.filter()` 第一行就返回 False——消息进了管道却匹配不到
     任何指令，用户点了按钮像没反应。
 
-    所以这里自己建事件，在 commit 之前把两个标记都设上。设
-    `is_at_or_wake_command` 是与 At 机器人等价的「这条消息就该被当指令处理」，
-    因此文本不再依赖唤醒前缀（用户改过 `wake_prefix` 也不受影响）。
+    所以这里自己建事件，在 commit 之前把两个标记都设上，等价于
+    「用户 @ 了机器人并发这条指令」。`is_at_or_wake_command=True` 会让
+    `WakingCheckStage` 跳过唤醒前缀那一整段，因此 `message_str` 必须保持
+    **裸指令名**——它不会被剥离前缀。
 
     不伪造 At 消息段：注入 At 会让别的插件误以为用户在 @ 机器人，把消息
     转去它自己处理。
     """
     if event is None:
         return False
-    text = command_text(command, wake_prefix or _wake_prefix(event))
+    text = command_text(command)
     if not text:
         return False
     try:

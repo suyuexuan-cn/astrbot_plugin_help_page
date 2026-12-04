@@ -12,7 +12,7 @@
 ### 修复
 
 - **点按钮后指令完全不执行**：`replay()` 用的是 `StarTools.create_event()`，它只设 `is_wake` 不设 `is_at_or_wake_command`；而 `WakingCheckStage` 看到 `is_wake` 已是 True 就整段跳过唤醒前缀匹配，导致 `is_at_or_wake_command` 永远停在 False，`CommandFilter.filter()` 第一行直接返回 False——消息进了管道却匹配不到任何指令，表现就是点了没反应。现在自己建事件、在 commit 前把两个标记都设上。
-- 重放文本按 AstrBot 实际配置的 `wake_prefix` 拼前缀（从 `context.get_config(umo)` 读，读不到才回落 `/`），不再假设用户用的是 `/`。
+- **点了按钮掉进 LLM 闲聊**：上一版给重放文本加了唤醒前缀 `/`，同时又设了 `is_at_or_wake_command=True`——后者会让 `WakingCheckStage` 整段跳过前缀匹配（`for wake_prefix in [] if is_wake else wake_prefixes` 直接空转），`message_str` 因此**不会被剥离前缀**。`CommandFilter` 拿 `/云崽兼容帮助` 去比 `云崽兼容帮助`，永远对不上，消息就滑到 LLM 那里去了。现在重放文本保持**裸指令名**，与「用户 @ 机器人发指令」完全一致（那条路径的 At 分支也只设标记、不改 `message_str`）。
 
 - **按钮只认 QQ 官方**：`build.PLATFORMS` 硬编码了 `qq_official` / `qq_official_webhook`，而 AstrBot 里 Telegram、Discord、Slack、飞书、KOOK、Satori、企业微信、钉钉、LINE、Mattermost 都能真渲染 `ActionRow`，导致勾了按钮也被判成不可用、静默退回文本。现在改为黑名单：只有会把按钮降级成一行文字的适配器（OneBot v11、微信公众号、微信个人号、Misskey）被排除。
 - **每行按钮数按平台钳制**：LINE 单行上限 4、企业微信 6、其它多为 5，超过平台会直接抛异常导致整条消息发不出去。`per_row` 现在按平台自动收窄。
