@@ -193,16 +193,44 @@ import { bridge } from "/api/plugins/extensions/astrbot_plugin_help_page/output/
 `bridge` 就是宿主注入的 `window.AstrBotPluginView`；页面被独立标签页打开（没有这个对象）时，
 公共模块会自动退回同源 `fetch`，靠 dashboard 的登录 Cookie 鉴权。
 
-| 接口 | 说明 |
-| --- | --- |
-| `bridge.apiGet("outputs")` | 列出所有已注册输出 |
-| `bridge.apiPost("output/config", {key})` | 读设置：返回 `{schema, values}` |
-| `bridge.apiPost("output/config", {key, values})` | 写设置 |
-| `bridge.apiPost("preview", {state, output})` | 生成预览，返回 `{image, bytes, count, groups, subtitle, text, auto_text, ...模块自定义字段}` |
-| `bridge.apiPost("output/preview-html", {key})` | 取回模块预览页的 HTML 文本（插件页用 srcdoc 注入） |
+主插件注册的**全部**接口如下，前缀 `/api/plugins/extensions/astrbot_plugin_help_page/` 由宿主自动补。
 
-`/api/plugins/extensions/astrbot_plugin_help_page/` 前缀由宿主自动补，`bridge` 方法里只写后半段。
-**不要**在页面里引 `/api/plugin/page/bridge-sdk.js`——那是宿主的旧路径，本插件不提供，引了只会 404。
+**输出模块相关的（写页面时最常用）**
+
+| 接口 | 方法 | 说明 |
+| --- | --- | --- |
+| `bridge.apiGet("outputs")` | GET | 列出所有已注册输出：`{outputs: [{key,label,description,builtin,page,preview}], failures, enabled}` |
+| `bridge.apiPost("output/config", {key})` | POST | 读某模块设置：返回 `{schema, values}`；`schema.palettes` 是它的配色方案 |
+| `bridge.apiPost("output/config", {key, values})` | POST | 写设置：只保留 `config.json` 声明过的字段（`palette` 在声明了 `palettes` 时一并保留） |
+| `bridge.apiPost("preview", {state, output})` | POST | 生成预览，返回 `{image, bytes, count, groups, subtitle, text, auto_text, ...模块自定义字段}`；`output` 传你的 key 就只跑你的 `preview()` |
+| `bridge.apiPost("output/preview-html", {key})` | POST | 取回模块预览页 HTML：`{html}`（已注入 `window.HelpPreview`；模块没写 preview/ 时 `html` 为空串） |
+
+⚠️ `preview` 的 `state` 必须是**完整配置对象**（`collectState()` 那种结构，至少含
+`hidden` / `overrides` / `custom` / `appearance` / `output` 这些键）。只传 `{}` 会拿不到条目，
+直接返回 400「当前没有任何条目可以预览」。
+
+**整份配置与主插件功能（模块页面一般用不到，列出来免得重复造轮子）**
+
+| 接口 | 方法 | 说明 |
+| --- | --- | --- |
+| `bridge.apiGet("state")` | GET | 读整份配置：`{scanned, state, options, outputs, output_schemas, output_failures}` |
+| `bridge.apiPost("state", state)` | POST | 保存整份配置，返回 `{saved, state}` |
+| `bridge.apiPost("reset", {})` | POST | 清空全部手动配置，恢复默认 |
+| `bridge.apiPost("ai/polish", {mode, items})` | POST | AI 翻译（`mode:"translate"`，默认）或润色（`"polish"`）；`items` 是 `[{key, command, description}]`，`key` 必填。返回 `{items, count, model}` |
+| `bridge.apiPost("ai/mine", {})` | POST | 静态挖掘未注册但可直接使用的功能。返回 `{candidates, scanned, truncated, model, reason, message}`；`reason` 非空表示没挖到（如 `no_candidates` / `all_dismissed`） |
+
+**静态资源（直接写 URL 引，不用 bridge）**
+
+| URL 后缀 | 说明 |
+| --- | --- |
+| `output/page/<key>/<文件>` | 你模块自己的 `page/` 目录，`index.html` 可省略 |
+| `output/page/shared/<文件>` | 公共前端资源（`page.css` / `page.js` / `preview-kit.js`） |
+| `output/preview/<key>/<文件>` | 你模块自己的 `preview/` 目录 |
+
+⚠️ `bridge.apiGet` / `bridge.apiPost` 的参数里**只写上面表格的后半段**（如 `"output/config"`），
+不要带 `/api/plugins/extensions/astrbot_plugin_help_page/` 前缀——那个前缀由宿主补。
+
+⚠️ **不要**在页面里引 `/api/plugin/page/bridge-sdk.js`——那是宿主的旧路径，本插件不提供，引了只会 404。
 
 ## 6. 可选：实现 `preview()`
 

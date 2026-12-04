@@ -193,6 +193,27 @@ astrbot_plugin_help_page/
 
 第三方开发新输出请见 [helpout/README.md](helpout/README.md)。
 
+## Web API
+
+插件页通过这些接口工作，前缀 `/api/plugins/extensions/astrbot_plugin_help_page/` 由 AstrBot 补。
+在输出模块的页面里用 `bridge.apiGet` / `bridge.apiPost` 调用时**只写后半段**。
+
+| 后缀 | 方法 | 说明 |
+| --- | --- | --- |
+| `state` | GET | 读扫描结果 + 手动配置 + 各输出 schema |
+| `state` | POST | 保存整份手动配置 |
+| `reset` | POST | 清空手动配置，恢复默认 |
+| `preview` | POST | 按当前配置生成预览（图片 / 文本 / 模块自定义字段） |
+| `ai/polish` | POST | AI 翻译或润色指令说明 |
+| `ai/mine` | POST | 静态挖掘未注册功能 |
+| `outputs` | GET | 列出已注册输出模块 |
+| `output/config` | POST | 读写某个模块的设置 |
+| `output/page/<path>` | GET | 托管模块的 `page/` 目录与 `shared/` 公共资源 |
+| `output/preview-html` | POST | 取回模块预览页 HTML（供 srcdoc 注入） |
+| `output/preview/<path>` | GET | 托管模块的 `preview/` 目录 |
+
+各接口的参数与返回字段详见 [helpout/README.md 第 5 节](helpout/README.md)。
+
 ## 说明
 
 - 帮助内容只影响展示，不会改动其他插件注册的指令本身；条目的「指令」字段默认填入扫描到的实际指令，改它只改帮助图上的显示名。

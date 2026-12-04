@@ -15,6 +15,7 @@
 - **`/preview` 可能抛 UnboundLocalError**：`ctx` 在循环里赋值，若所有模块都在 `preview()` 抛异常被 `continue` 掉，末尾的 `ctx.groups` / `ctx.subtitle` 就是未绑定变量。改为单独记 `last_ctx` 并做空值保护。
 - **插件页页签保存不下来**：`store.UI_TABS` 白名单还是旧的 `content/text/button/output/canvas`，而前端实际用的是 `content/status/canvas` 和 `output:<key>`。白名单对不上，`ui.tab` 每次保存都被丢弃，刷新页面永远回到「条目」。现在放行 `output:` 前缀并同步固定页签。
 - **`ctx.event` 一直是 `None`**：`HelpContext` 声明了 `event` 与 `assets_dir` 两个字段，但 `_build_context()` 构造时压根没传，导致按钮模块的 `available()` 判断平台时永远拿到空串、`handle_action()` 里也拿不到点击事件。现在两个字段都会真实传入。
+- **开发文档缺了一大半 API**：插件实际注册了 11 个端点，`helpout/README.md` 只写了 5 个，`state`（GET/POST）、`reset`、`ai/polish`、`ai/mine`、`output/page`、`output/preview` 全没提——而 `output/preview` 正是托管模块 `preview/` 目录的那个。现在按用途分成「输出模块相关 / 整份配置与主插件功能 / 静态资源」三张表全部列出，并补上每个接口的参数、返回字段与失败条件；主 `README.md` 也新增一份「Web API」速查表。
 - **`helpout/README.md` 的页面示例照抄跑不起来**：示例里引了 `/api/plugin/page/bridge-sdk.js`，本插件并不提供这个文件；真实实现用的是宿主注入的 `window.AstrBotPluginView`（`shared/page.js` 已封装好）。示例与接口表已按真实实现重写。
 
 ### 重构
