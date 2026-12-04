@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import fields, replace
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from astrbot.api import logger
@@ -56,6 +59,33 @@ APPEARANCE_FIELDS = (
 """这些设置项直接对应 Theme 字段。"""
 
 
+@lru_cache(maxsize=1)
+def _field_defaults() -> dict[str, Any]:
+    """读本模块 config.json 的字段默认值，用于判断某字段是否被用户改过。
+
+    `load_settings()` 会把这些默认值填满整个 settings，光看 settings 分不出
+    「用户填了默认值」和「系统补的默认值」，所以直接把默认值表拿出来比。
+    """
+    path = Path(__file__).parent / "config.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    fields = raw.get("fields") if isinstance(raw, dict) else None
+    if not isinstance(fields, list):
+        return {}
+    return {
+        str(field["name"]): field.get("default")
+        for field in fields
+        if isinstance(field, dict) and field.get("name")
+    }
+
+
+def _default_of(name: str) -> Any:
+    """某个字段在 config.json 里的默认值。"""
+    return _field_defaults().get(name)
+
+
 def _apply_settings(ctx: HelpContext) -> Any:
     """把图片模块自己的设置叠加到主题上。"""
     theme = ctx.theme
@@ -63,16 +93,26 @@ def _apply_settings(ctx: HelpContext) -> Any:
         return None
     changes: dict[str, Any] = {}
 
-    # 预设配色先铺底，逐项覆盖生效在后
+    # 配色方案铺底；下面只让「用户显式改过」的字段覆盖它。
     palette_key = str(ctx.setting("palette") or "").strip()
-    if palette_key in PALETTES:
-        changes.update(PALETTES[palette_key].colors)
+    palette_colors = PALETTES[palette_key].colors if palette_key in PALETTES else {}
+    changes.update(palette_colors)
 
     for name in APPEARANCE_FIELDS:
         value = ctx.settings.get(name)
         if value is None:
             continue
         if isinstance(value, str) and not value.strip():
+            continue
+        # load_settings() 会把每个字段都填成 config.json 的默认值。若直接套用，
+        # 配色方案会被这些「没被用户改过」的默认值整套盖掉（点了色卡没反应）。
+        # 判据必须拿 config.json 的默认值比——不能拿 theme，因为 theme 本身就是
+        # 由同一份 settings 构造的，那样比较恒等，手动改色也会被误跳过。
+        #
+        # 已知取舍：把配色方案里某色改回默认值时会回落到方案色。要彻底区分
+        # 「用户设为默认」与「系统补的默认」，需要前端额外记录改过的字段名，
+        # 改动面比收益大，先按值比较。
+        if name in palette_colors and value == _default_of(name):
             continue
         changes[name] = value
 

@@ -1343,6 +1343,21 @@ function groupModuleFields(item) {
   return order.map((title) => ({ title, fields: map.get(title) }));
 }
 
+/** 应用整套配色：清掉该方案覆盖的颜色字段。 */
+function applyModulePalette(key, palette) {
+  const state = outputState();
+  state.settings = state.settings || {};
+  state.settings[key] = state.settings[key] || {};
+  const settings = state.settings[key];
+  settings.palette = palette.key;
+  // 只写 palette 不够：模块页把每个颜色字段也存进了 settings，
+  // 后端先用方案铺底再逐项覆盖，旧颜色会把整套方案盖回去。
+  for (const name of Object.keys(palette.colors || {})) {
+    delete settings[name];
+  }
+  markDirty();
+}
+
 /** 模块自带配色方案时渲染成可点选卡片。 */
 function buildModulePalette(item) {
   const palettes = item.palettes || [];
@@ -1367,7 +1382,7 @@ function buildModulePalette(item) {
     card.append(dots);
     card.append(el("span", "palette-name", palette.name || palette.key));
     card.addEventListener("click", () => {
-      setOutputSetting(item.key, "palette", palette.key);
+      applyModulePalette(item.key, palette);
       renderModuleView();
       schedulePreview();
     });
