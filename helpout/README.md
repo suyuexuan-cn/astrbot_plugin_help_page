@@ -61,7 +61,8 @@ OUTPUT = MarkdownOutput()       # 也可以只写类，主插件会实例化
 | `output_key` | `str` | 本次调用传入的 key |
 | `theme` | `Theme` | 主题对象（图片类输出用） |
 | `version_text` | `str` | 版本行文字，如 `AstrBot v4.30.3` |
-| `event` | `AstrMessageEvent \| None` | 当前消息事件；**预览时为 `None`** |
+| `event` | `AstrMessageEvent \| None` | 当前消息事件；**预览时为 `None`**。按钮的 `available()` 与 `handle_action()` 都靠它 |
+| `assets_dir` | `Path \| None` | 你模块自己的目录，用来读自带素材 |
 
 条目（`entries` 的每一项）：
 
@@ -168,7 +169,6 @@ ctx.option("ui", "tab", "")      # 读整份页面配置里其它分区
       </div>
     </div>
     <div class="card"><div class="preview" id="preview"></div></div>
-    <script src="/api/plugin/page/bridge-sdk.js"></script>
     <script type="module">
       import { mountOutputPage } from "/api/plugins/extensions/astrbot_plugin_help_page/output/page/shared/page.js";
       const app = await mountOutputPage({
@@ -184,16 +184,25 @@ ctx.option("ui", "tab", "")      # 读整份页面配置里其它分区
 </html>
 ```
 
-想完全自定义界面，就用桥接 SDK 直接调接口：
+想完全自定义界面，就用桥接对象直接调接口：
+
+```js
+import { bridge } from "/api/plugins/extensions/astrbot_plugin_help_page/output/page/shared/page.js";
+```
+
+`bridge` 就是宿主注入的 `window.AstrBotPluginView`；页面被独立标签页打开（没有这个对象）时，
+公共模块会自动退回同源 `fetch`，靠 dashboard 的登录 Cookie 鉴权。
 
 | 接口 | 说明 |
 | --- | --- |
-| `apiGet("outputs")` | 列出所有已注册输出 |
-| `apiPost("output/config", {key})` | 读设置：返回 `{schema, values}` |
-| `apiPost("output/config", {key, values})` | 写设置 |
-| `apiPost("preview", {state})` | 生成预览，返回 `{image, text, auto_text, count, groups, subtitle, bytes}` |
+| `bridge.apiGet("outputs")` | 列出所有已注册输出 |
+| `bridge.apiPost("output/config", {key})` | 读设置：返回 `{schema, values}` |
+| `bridge.apiPost("output/config", {key, values})` | 写设置 |
+| `bridge.apiPost("preview", {state, output})` | 生成预览，返回 `{image, bytes, count, groups, subtitle, text, auto_text, ...模块自定义字段}` |
+| `bridge.apiPost("output/preview-html", {key})` | 取回模块预览页的 HTML 文本（插件页用 srcdoc 注入） |
 
-（实际调用是 `bridge.apiPost("output/config", {...})`，`/api/plugins/extensions/astrbot_plugin_help_page/` 前缀由 AstrBot 自动补。）
+`/api/plugins/extensions/astrbot_plugin_help_page/` 前缀由宿主自动补，`bridge` 方法里只写后半段。
+**不要**在页面里引 `/api/plugin/page/bridge-sdk.js`——那是宿主的旧路径，本插件不提供，引了只会 404。
 
 ## 6. 可选：实现 `preview()`
 

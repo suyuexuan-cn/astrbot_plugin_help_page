@@ -14,6 +14,8 @@
 - **按钮的「副标题」设置读不到**：代码里在读 `ctx.setting("subtitle")`，但 `button/config.json` 没声明这个字段，用户在页面上根本看不到、也存不下。已补上声明。
 - **`/preview` 可能抛 UnboundLocalError**：`ctx` 在循环里赋值，若所有模块都在 `preview()` 抛异常被 `continue` 掉，末尾的 `ctx.groups` / `ctx.subtitle` 就是未绑定变量。改为单独记 `last_ctx` 并做空值保护。
 - **插件页页签保存不下来**：`store.UI_TABS` 白名单还是旧的 `content/text/button/output/canvas`，而前端实际用的是 `content/status/canvas` 和 `output:<key>`。白名单对不上，`ui.tab` 每次保存都被丢弃，刷新页面永远回到「条目」。现在放行 `output:` 前缀并同步固定页签。
+- **`ctx.event` 一直是 `None`**：`HelpContext` 声明了 `event` 与 `assets_dir` 两个字段，但 `_build_context()` 构造时压根没传，导致按钮模块的 `available()` 判断平台时永远拿到空串、`handle_action()` 里也拿不到点击事件。现在两个字段都会真实传入。
+- **`helpout/README.md` 的页面示例照抄跑不起来**：示例里引了 `/api/plugin/page/bridge-sdk.js`，本插件并不提供这个文件；真实实现用的是宿主注入的 `window.AstrBotPluginView`（`shared/page.js` 已封装好）。示例与接口表已按真实实现重写。
 
 ### 重构
 

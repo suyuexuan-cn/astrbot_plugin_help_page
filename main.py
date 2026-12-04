@@ -609,6 +609,8 @@ class HelpPagePlugin(Star):
             output_key=target,
             theme=theme,
             version_text=theme.version_text,
+            event=event,
+            assets_dir=output.module_dir if output is not None else None,
         )
 
     async def api_outputs(self):
