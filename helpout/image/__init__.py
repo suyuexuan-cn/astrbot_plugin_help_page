@@ -11,6 +11,7 @@ from typing import Any
 from astrbot.api import logger
 
 from ...core.engine import PALETTES
+from ..service import TOUCHED_KEY
 from ..base import HelpContext, HelpOutput
 from ..parts import ImagePart, Part, TextPart
 from .render import build_text, new_image_path, render_png, render_png_bytes
@@ -86,6 +87,7 @@ def _default_of(name: str) -> Any:
     return _field_defaults().get(name)
 
 
+
 def _apply_settings(ctx: HelpContext) -> Any:
     """把图片模块自己的设置叠加到主题上。"""
     theme = ctx.theme
@@ -98,22 +100,30 @@ def _apply_settings(ctx: HelpContext) -> Any:
     palette_colors = PALETTES[palette_key].colors if palette_key in PALETTES else {}
     changes.update(palette_colors)
 
+    raw_touched = ctx.settings.get(TOUCHED_KEY)
+    touched = (
+        {str(item) for item in raw_touched}
+        if isinstance(raw_touched, list)
+        else None
+    )
+
     for name in APPEARANCE_FIELDS:
         value = ctx.settings.get(name)
         if value is None:
             continue
         if isinstance(value, str) and not value.strip():
             continue
-        # load_settings() 会把每个字段都填成 config.json 的默认值。若直接套用，
-        # 配色方案会被这些「没被用户改过」的默认值整套盖掉（点了色卡没反应）。
-        # 判据必须拿 config.json 的默认值比——不能拿 theme，因为 theme 本身就是
-        # 由同一份 settings 构造的，那样比较恒等，手动改色也会被误跳过。
-        #
-        # 已知取舍：把配色方案里某色改回默认值时会回落到方案色。要彻底区分
-        # 「用户设为默认」与「系统补的默认」，需要前端额外记录改过的字段名，
-        # 改动面比收益大，先按值比较。
-        if name in palette_colors and value == _default_of(name):
-            continue
+        # 只有「用户亲手改过」的字段才覆盖方案色。
+        # 判据优先用前端记下的 _touched，而不是比较值：load_settings() 会把每个
+        # 字段填成 config.json 的默认值，而用户完全可能主动挑一个恰好等于默认值
+        # 的颜色，只比值会把这种选择误清掉。
+        # 老配置没有 _touched 时退回按值比较，行为与之前一致。
+        if name in palette_colors:
+            if touched is not None:
+                if name not in touched:
+                    continue
+            elif value == _default_of(name):
+                continue
         changes[name] = value
 
     title = str(ctx.setting("title") or "").strip()

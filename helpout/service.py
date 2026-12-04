@@ -132,6 +132,10 @@ def _coerce(field: dict[str, Any], value: Any) -> Any:
     return value
 
 
+TOUCHED_KEY = "_touched"
+"""前端记录「用户亲手改过哪些字段」的键名；不是设置项本身，仅用于判定。"""
+
+
 def load_settings(output: HelpOutput) -> dict[str, Any]:
     """读用户保存的值，缺省值来自 config.json。"""
     schema = load_schema(output)
@@ -151,6 +155,10 @@ def load_settings(output: HelpOutput) -> dict[str, Any]:
                     values[field["name"]] = _coerce(field, raw[field["name"]])
             if "palette" in raw and schema.get("palettes"):
                 values["palette"] = str(raw["palette"] or "")
+            if isinstance(raw.get(TOUCHED_KEY), list):
+                values[TOUCHED_KEY] = [
+                    str(item) for item in raw[TOUCHED_KEY] if str(item).strip()
+                ]
     return values
 
 
@@ -169,6 +177,11 @@ def save_settings(output: HelpOutput, values: dict[str, Any]) -> dict[str, Any]:
             cleaned[field["name"]] = _coerce(field, provided[field["name"]])
     if "palette" in provided and schema.get("palettes"):
         cleaned["palette"] = str(provided["palette"] or "")
+    # 「用户改过哪些字段」的名单也要存，否则重启后无法区分「主动选了默认色」
+    # 与系统补的默认值，那类手动颜色又会被方案色盖掉。
+    touched = provided.get(TOUCHED_KEY)
+    if isinstance(touched, list):
+        cleaned[TOUCHED_KEY] = [str(item) for item in touched if str(item).strip()]
     settings_path(output.key).write_text(
         json.dumps(cleaned, ensure_ascii=False, indent=2), encoding="utf-8"
     )

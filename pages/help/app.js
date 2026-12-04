@@ -1168,7 +1168,11 @@ function setOutputSetting(key, name, value) {
   const state = outputState();
   state.settings = state.settings || {};
   state.settings[key] = state.settings[key] || {};
-  state.settings[key][name] = value;
+  const settings = state.settings[key];
+  settings[name] = value;
+  // 记下用户亲手改过的字段名：后端靠它区分「主动选了默认色」与「系统补的默认值」。
+  if (!Array.isArray(settings._touched)) settings._touched = [];
+  if (!settings._touched.includes(name)) settings._touched.push(name);
   markDirty();
   schedulePreview();
 }
@@ -1354,6 +1358,8 @@ function applyModulePalette(key, palette) {
   // 后端先用方案铺底再逐项覆盖，旧颜色会把整套方案盖回去。
   for (const name of Object.keys(palette.colors || {})) {
     delete settings[name];
+    const index = (settings._touched || []).indexOf(name);
+    if (index >= 0) settings._touched.splice(index, 1);
   }
   markDirty();
 }
